@@ -21,14 +21,25 @@
   <img src="docs/home-demo.gif" alt="Pomelo 文创首页动态预览" width="92%">
 </div>
 
+<p align="center">
+  <a href="https://github.com/Pomelo8023/Pomelo-wenchuang/releases/latest"><img alt="下载 Windows 版" src="https://img.shields.io/badge/下载Windows版-2ea043?style=for-the-badge&logo=windows&logoColor=white"></a>
+  <a href="https://github.com/Pomelo8023/Pomelo-wenchuang"><img alt="Star 支持" src="https://img.shields.io/badge/Star支持-1f6feb?style=for-the-badge&logo=github&logoColor=white"></a>
+</p>
+
+<p align="center">
+  <a href="#what">✨ 这是什么</a> · <a href="#features">🎯 功能亮点</a> · <a href="#preview">🖼️ 界面预览</a> · <a href="#architecture">🧠 架构</a> · <a href="#download">⬇️ 下载</a> · <a href="#start">🚀 快速开始</a> · <a href="#mobile">📱 手机访问</a>
+</p>
+
 ---
 
+<a name="what"></a>
 ## ✨ 这是什么
 
 **Pomelo 文创** 是一套面向长篇小说创作者的本地 AI 写作工作台：输入一句灵感，它会帮你生成大纲、世界观、细纲与章节正文，并在写作过程中持续维护人物、伏笔、时间线、感情线、主观视角与故事圣经，让几十上百章的故事尽量“接得上、立得住”。
 
 > 数据 100% 保存在你自己的电脑（SQLite + Markdown 正文文件），登录、收费、上传云端一概不需要。
 
+<a name="features"></a>
 ## 🎯 功能亮点
 
 | 模块 | 说明 |
@@ -42,6 +53,35 @@
 | 📥 **导入导出** | 导入 TXT / EPUB（标准库兜底解析），导出 TXT / EPUB（PDF 需可选依赖） |
 | 📱 **多端访问** | 电脑浏览器与同一局域网手机共用一套界面，手机也能写章、看书、改稿 |
 
+<a name="preview"></a>
+## 🖼️ 界面预览
+
+<p align="center"><sub>真实界面截图 · 统一墨绿主题 · 电脑端与手机端共用同一套界面</sub></p>
+
+<table>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/shots/feature-characters.png" alt="人物关系图谱" width="100%">
+      <br><sub><b>人物关系图谱</b> · 角色关系、阵营与成长阶段一目了然</sub>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/shots/feature-foreshadows.png" alt="伏笔追踪" width="100%">
+      <br><sub><b>伏笔追踪</b> · 埋在哪章、收没回收、隔了多少章</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/shots/feature-worldview.png" alt="世界观设定" width="100%">
+      <br><sub><b>世界观设定</b> · 地点 / 势力 / 物品关系星图</sub>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <img src="docs/shots/feature-read.png" alt="书架与章节阅读" width="100%">
+      <br><sub><b>书架与阅读</b> · 章节阅读、AI 改稿、上下翻章一气呵成</sub>
+    </td>
+  </tr>
+</table>
+
+<a name="architecture"></a>
 ## 🧠 创作引擎架构
 
 ```mermaid
@@ -62,6 +102,7 @@ flowchart LR
     L --> C
 ```
 
+<a name="download"></a>
 ## ⬇️ 直接下载 Windows 版（新手推荐）
 
 > **不用装 Python，不用敲命令，下载双击就能用。**
@@ -74,11 +115,15 @@ flowchart LR
 4. 如果 Windows 提示“已保护你的电脑”，点 **更多信息 → 仍要运行**（自打包程序可能被杀毒软件误报，也可添加信任）。
 5. 手机访问：手机与电脑连接同一 Wi-Fi，打开黑色窗口里显示的局域网地址。
 
-> 仅支持 Windows 10/11 64 位；macOS / Linux 用户请按下文拉取源码运行。
+> 仅支持 Windows 10/11 64 位；macOS / Linux 用户可按下方方式拉取源码运行。
 
+<a name="clone"></a>
 ## 📥 获取代码（终端 / 宝塔）
 
 仓库是公开的，默认分支 `main`，**无需账号或令牌**即可拉取。仓库不包含任何书稿和 API 密钥（`projects/`、`*.db`、`api_keys.json` 等均在 `.gitignore` 中）。
+
+<details>
+<summary><b>展开查看终端 / 宝塔拉取步骤</b></summary>
 
 ### 终端拉取到自己的电脑
 
@@ -120,13 +165,21 @@ cd Pomelo-wenchuang
    - 宝塔安全组 / 防火墙放行 `8000` 端口；用 Nginx 反向代理到 `127.0.0.1:8000` 即可。
    - ⚠️ 当前版本没有登录保护，公网部署建议在宝塔给站点加访问密码或限制来源 IP。
 
+</details>
+
+<a name="start"></a>
 ## 🚀 快速开始
 
-### 方式一：Windows exe 双击启动（新手推荐）
+| 方式 | 适合谁 | 怎么做 |
+| --- | --- | --- |
+| **Windows exe 双击** | 不想装环境的新手 | 到 [Releases](https://github.com/Pomelo8023/Pomelo-wenchuang/releases/latest) 下载 `Pomelo-Wenchuang-Windows.exe`，双击即可（详细步骤见上） |
+| **源码双击启动** | 已装 Python | 双击项目根目录 **`启动服务.bat`**，自动补依赖并启动 |
+| **手动启动** | macOS / Linux / 开发者 | `cd backend && pip install -r requirements.txt && python main.py` |
 
-直接到 [Releases](https://github.com/Pomelo8023/Pomelo-wenchuang/releases/latest) 下载 `Pomelo-Wenchuang-Windows.exe` 双击即可。
+<details>
+<summary><b>查看源码启动 / 手动启动补充说明</b></summary>
 
-### 方式二：源码双击启动（已装 Python）
+### 源码双击启动（已装 Python）
 
 直接双击项目根目录的 **`启动服务.bat`**：
 
@@ -134,7 +187,7 @@ cd Pomelo-wenchuang
 - 启动后端并自动打开浏览器 `http://127.0.0.1:8000`
 - 若服务已在运行，双击脚本会直接打开页面，不重复占用 8000 端口
 
-### 方式三：手动启动
+### 手动启动
 
 ```bash
 cd backend
@@ -142,6 +195,9 @@ pip install -r requirements.txt
 python main.py
 ```
 
+</details>
+
+<a name="mobile"></a>
 ## 📱 手机访问
 
 1. 手机与电脑连接**同一个 Wi-Fi**。
@@ -169,6 +225,9 @@ python -m pytest -q
 
 ## 🗂 项目结构
 
+<details>
+<summary>展开查看项目结构</summary>
+
 ```text
 Pomelo文创/
 ├── backend/
@@ -178,7 +237,7 @@ Pomelo文创/
 │   ├── database/            # SQLite 连接、事务、CRUD 与建表脚本
 │   ├── web/                 # 前端静态页面（原生 HTML / CSS / JS）
 │   └── tests/               # pytest 自动化测试
-├── docs/                    # 仓库展示素材（README 横幅等）
+├── docs/                    # 仓库展示素材（README 横幅、首页动图、界面截图、社交预览图等）
 ├── scripts/                 # 辅助脚本（含 build_exe.ps1 一键打包 exe）
 ├── .github/workflows/       # CI：pylint 与打 tag 自动构建 Windows exe 发布 Release
 ├── 启动服务.bat              # 一键启动脚本（Windows 源码运行）
@@ -192,6 +251,8 @@ Pomelo文创/
 - `backups/`：每日首次启动自动备份（保留最近 7 天）
 - `backend/api_keys.json`：本地模型密钥
 
+</details>
+
 ## 🛠 技术栈
 
 - **后端**：FastAPI · SQLite（WAL + 章节原子事务）· Python
@@ -199,10 +260,16 @@ Pomelo文创/
 - **LLM**：默认适配 Agnes 免费模型，任何 OpenAI 兼容接口均可接入
 - **测试**：pytest（329 项）
 
-## 📄 License
+## 📄 开源协议（License）
 
 [MIT](./LICENSE) © 2026 Pomelo8023
 
 ---
+
+<p align="center">
+  <a href="https://github.com/Pomelo8023/Pomelo-wenchuang/releases/latest"><img alt="下载最新版" src="https://img.shields.io/badge/下载最新版-2ea043?style=for-the-badge&logo=windows&logoColor=white"></a>
+  <a href="https://github.com/Pomelo8023/Pomelo-wenchuang"><img alt="Star 支持" src="https://img.shields.io/badge/Star支持-1f6feb?style=for-the-badge&logo=github&logoColor=white"></a>
+  <a href="https://github.com/Pomelo8023/Pomelo-wenchuang/issues"><img alt="问题反馈" src="https://img.shields.io/badge/问题反馈-6e7781?style=for-the-badge&logo=github&logoColor=white"></a>
+</p>
 
 <p align="center"><sub>如果这个项目对你有帮助，欢迎点一颗 ⭐ Star 支持一下</sub></p>
