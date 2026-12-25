@@ -61,6 +61,50 @@ flowchart LR
     L --> C
 ```
 
+## 📥 获取代码（终端 / 宝塔）
+
+仓库是公开的，默认分支 `main`，**无需账号或令牌**即可拉取。仓库不包含任何书稿和 API 密钥（`projects/`、`*.db`、`api_keys.json` 等均在 `.gitignore` 中）。
+
+### 终端拉取到自己的电脑
+
+```bash
+git clone https://github.com/Pomelo8023/Pomelo-wenchuang.git
+cd Pomelo-wenchuang
+```
+
+- Windows：双击 **`启动服务.bat`** 即可。
+- macOS / Linux：
+  ```bash
+  cd backend
+  python3 -m venv .venv
+  source .venv/bin/activate
+  pip install -r requirements.txt
+  python main.py
+  ```
+- 以后同步更新：进入项目目录执行 `git pull`。
+- 也可以在 GitHub 页面点 **Code → Download ZIP** 直接下载压缩包。
+
+### 宝塔面板拉取
+
+1. 宝塔终端方式：
+   ```bash
+   cd /www/wwwroot
+   git clone https://github.com/Pomelo8023/Pomelo-wenchuang.git
+   cd Pomelo-wenchuang
+   git pull
+   ```
+2. 面板方式：在宝塔「软件商店」安装 **Git 项目管理器 / Git 仓库**（不同版本名称略有差异）→ 添加项目 → 仓库地址填 `https://github.com/Pomelo8023/Pomelo-wenchuang.git` → 分支 `main` → 部署目录 `/www/wwwroot/Pomelo-wenchuang` → 直接拉取（公开仓库不需要填账号密码）。
+3. 安装依赖并启动（在宝塔「Python项目」中添加，Python 选 3.10+）：
+   ```bash
+   cd /www/wwwroot/Pomelo-wenchuang
+   python3 -m venv .venv && source .venv/bin/activate
+   pip install -r requirements.txt
+   ```
+   - 项目目录：`/www/wwwroot/Pomelo-wenchuang/backend`
+   - 启动命令：`python main.py`（或 `uvicorn main:app --host 0.0.0.0 --port 8000`）
+   - 宝塔安全组 / 防火墙放行 `8000` 端口；用 Nginx 反向代理到 `127.0.0.1:8000` 即可。
+   - ⚠️ 当前版本没有登录保护，公网部署建议在宝塔给站点加访问密码或限制来源 IP。
+
 ## 🚀 快速开始
 
 ### 方式一：双击启动（推荐）
