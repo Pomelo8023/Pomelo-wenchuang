@@ -84,23 +84,13 @@
 <a name="architecture"></a>
 ## 🧠 创作引擎架构
 
-```mermaid
-flowchart LR
-    A["一句灵感"] --> B["题材模板 + 黄金三章"]
-    B --> C["大纲 / 世界观 / 细纲"]
-    C --> D["导演 Director<br/>分镜与悬念"]
-    D --> E["写手 Writer<br/>章节正文"]
-    E --> F["文风清洗与护栏<br/>去重 / 时代 / 字数 / 引号"]
-    F --> G["责编审稿 Auditor<br/>评分与局部修复"]
-    G -->|通过| H["整章原子入库"]
-    G -->|不通过| E
-    H --> I[("SQLite<br/>story.db")]
-    H --> J[("正文 Markdown")]
-    H --> K["truth.json<br/>故事圣经"]
-    I --> L["故事资料视图<br/>人物·伏笔·时间线·感情线·视角"]
-    K --> D
-    L --> C
-```
+一句话看懂：**灵感 → 设定 → 多智能体接力写作 → 整章原子入库 → 记忆回流**。
+
+<p align="center">
+  <img src="docs/architecture.png" alt="Pomelo 文创创作引擎架构图：一句灵感经过题材模板与大纲，由导演、写手、文风护栏、责编审稿接力生成章节；审稿不通过自动退回重写，通过后整章原子入库到 SQLite、正文 Markdown 与 truth.json 故事圣经，并回流到导演和故事资料视图。" width="88%">
+</p>
+
+> 导演定分镜、写手写正文、护栏清文风、责编审稿打分；不通过自动打回重写，通过后整章一次性入库，`truth.json` 故事圣经与故事资料视图持续回流，让后面的章节人设不崩、伏笔不丢。
 
 <a name="download"></a>
 ## ⬇️ 直接下载 Windows 版（新手推荐）
@@ -237,7 +227,7 @@ Pomelo文创/
 │   ├── database/            # SQLite 连接、事务、CRUD 与建表脚本
 │   ├── web/                 # 前端静态页面（原生 HTML / CSS / JS）
 │   └── tests/               # pytest 自动化测试
-├── docs/                    # 仓库展示素材（README 横幅、首页动图、界面截图、社交预览图等）
+├── docs/                    # 仓库展示素材（README 横幅、首页动图、界面截图、架构图、社交预览图等）
 ├── scripts/                 # 辅助脚本（含 build_exe.ps1 一键打包 exe）
 ├── .github/workflows/       # CI：pylint 与打 tag 自动构建 Windows exe 发布 Release
 ├── 启动服务.bat              # 一键启动脚本（Windows 源码运行）
