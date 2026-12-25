@@ -22,8 +22,8 @@
 </div>
 
 <p align="center">
-  <a href="https://github.com/Pomelo8023/Pomelo-wenchuang/releases/latest"><img alt="下载 Windows 版" src="https://img.shields.io/badge/下载Windows版-2ea043?style=for-the-badge&logo=windows&logoColor=white"></a>
-  <a href="https://github.com/Pomelo8023/Pomelo-wenchuang"><img alt="Star 支持" src="https://img.shields.io/badge/Star支持-1f6feb?style=for-the-badge&logo=github&logoColor=white"></a>
+  <a href="https://github.com/Pomelo8023/Pomelo-wenchuang/releases/latest"><img alt="下载 Windows 版" src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BDWindows%E7%89%88-2ea043?style=for-the-badge&logo=windows&logoColor=white"></a>
+  <a href="https://github.com/Pomelo8023/Pomelo-wenchuang"><img alt="Star 支持" src="https://img.shields.io/badge/Star%E6%94%AF%E6%8C%81-1f6feb?style=for-the-badge&logo=github&logoColor=white"></a>
 </p>
 
 <p align="center">
@@ -267,9 +267,9 @@ Pomelo文创/
 ---
 
 <p align="center">
-  <a href="https://github.com/Pomelo8023/Pomelo-wenchuang/releases/latest"><img alt="下载最新版" src="https://img.shields.io/badge/下载最新版-2ea043?style=for-the-badge&logo=windows&logoColor=white"></a>
-  <a href="https://github.com/Pomelo8023/Pomelo-wenchuang"><img alt="Star 支持" src="https://img.shields.io/badge/Star支持-1f6feb?style=for-the-badge&logo=github&logoColor=white"></a>
-  <a href="https://github.com/Pomelo8023/Pomelo-wenchuang/issues"><img alt="问题反馈" src="https://img.shields.io/badge/问题反馈-6e7781?style=for-the-badge&logo=github&logoColor=white"></a>
+  <a href="https://github.com/Pomelo8023/Pomelo-wenchuang/releases/latest"><img alt="下载最新版" src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD%E6%9C%80%E6%96%B0%E7%89%88-2ea043?style=for-the-badge&logo=windows&logoColor=white"></a>
+  <a href="https://github.com/Pomelo8023/Pomelo-wenchuang"><img alt="Star 支持" src="https://img.shields.io/badge/Star%E6%94%AF%E6%8C%81-1f6feb?style=for-the-badge&logo=github&logoColor=white"></a>
+  <a href="https://github.com/Pomelo8023/Pomelo-wenchuang/issues"><img alt="问题反馈" src="https://img.shields.io/badge/%E9%97%AE%E9%A2%98%E5%8F%8D%E9%A6%88-6e7781?style=for-the-badge&logo=github&logoColor=white"></a>
 </p>
 
 <p align="center"><sub>如果这个项目对你有帮助，欢迎点一颗 ⭐ Star 支持一下</sub></p>
