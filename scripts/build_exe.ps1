@@ -9,6 +9,7 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 $backend = Join-Path $root "backend"
 $exe = Join-Path $backend "dist\Pomelo文创.exe"
+$releaseExe = Join-Path $backend "dist\Pomelo-Wenchuang-Windows.exe"
 
 Push-Location -LiteralPath $backend
 try {
@@ -45,5 +46,7 @@ if (-not (Test-Path -LiteralPath $exe)) {
     throw "打包完成但未找到产物：$exe"
 }
 
-$info = Get-Item -LiteralPath $exe
+# GitHub Release 资产名只接受 ASCII，另存一份英文名用于发布
+Copy-Item -LiteralPath $exe -Destination $releaseExe -Force
+$info = Get-Item -LiteralPath $releaseExe
 Write-Host "打包成功：$($info.FullName)（$([math]::Round($info.Length / 1MB, 2)) MB）"

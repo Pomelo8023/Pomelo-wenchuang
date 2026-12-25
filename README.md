@@ -66,9 +66,9 @@ flowchart LR
 
 > **不用装 Python，不用敲命令，下载双击就能用。**
 
-👉 **[前往 Releases 下载最新版 `Pomelo文创.exe`](https://github.com/Pomelo8023/Pomelo-wenchuang/releases/latest)**
+👉 **[前往 Releases 下载最新版 `Pomelo-Wenchuang-Windows.exe`](https://github.com/Pomelo8023/Pomelo-wenchuang/releases/latest)**
 
-1. 下载 `Pomelo文创.exe`，放到一个自己找得到的文件夹（例如 `D:\Pomelo文创\`，不建议放 `C:\Program Files`）。
+1. 下载 `Pomelo-Wenchuang-Windows.exe`，放到一个自己找得到的文件夹（例如 `D:\Pomelo文创\`，不建议放 `C:\Program Files`；可自行改名为 `Pomelo文创.exe`）。
 2. 双击运行，等几秒浏览器会自动打开 `http://127.0.0.1:8000`；重复双击不会重复启动，会直接打开页面。
 3. 第一次使用在页面左侧 **「密钥」** 填入 API Key；`projects/` 书稿、`api_keys.json` 密钥、`logs/` 日志都自动保存在 exe 同目录，关掉黑色窗口即停止服务。
 4. 如果 Windows 提示“已保护你的电脑”，点 **更多信息 → 仍要运行**（自打包程序可能被杀毒软件误报，也可添加信任）。
@@ -124,7 +124,7 @@ cd Pomelo-wenchuang
 
 ### 方式一：Windows exe 双击启动（新手推荐）
 
-直接到 [Releases](https://github.com/Pomelo8023/Pomelo-wenchuang/releases/latest) 下载 `Pomelo文创.exe` 双击即可。
+直接到 [Releases](https://github.com/Pomelo8023/Pomelo-wenchuang/releases/latest) 下载 `Pomelo-Wenchuang-Windows.exe` 双击即可。
 
 ### 方式二：源码双击启动（已装 Python）
 
