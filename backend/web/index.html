@@ -75,14 +75,6 @@
     <!-- 项目列表 -->
     <!-- AI对话 -->
     <div class="page active" id="page-chat">
-      <div class="chat-scene" aria-hidden="true">
-        <span class="chat-grid"></span>
-        <span class="chat-beam"></span>
-        <span class="chat-orb orb-a"></span>
-        <span class="chat-orb orb-b"></span>
-        <span class="chat-orb orb-c"></span>
-        <span class="chat-stars"></span>
-      </div>
       <div id="chatBox">
         <div class="chat-empty">
           <div class="hero-orb">
@@ -455,6 +447,7 @@
               <div class="toc-book" id="tocBook">书架</div>
               <div class="toc-sub" id="tocSub"></div>
             </div>
+            <button class="shelf-clear-btn" id="btnClearShelf" onclick="clearAllProjects()">全部删除</button>
             <button class="toc-icon" onclick="readerToggleToc()" aria-label="收起目录">✕</button>
           </div>
           <div class="toc-filter"><input id="tocSearch" placeholder="搜标题 / 输章号跳转" oninput="filterToc(this.value)" onkeydown="if(event.key==='Enter'){const v=this.value.trim();if(/^\d+$/.test(v))loadChapter(Number(v))}"></div>

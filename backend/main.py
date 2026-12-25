@@ -564,6 +564,57 @@ class OutlineRequest(BaseModel):
 
 
 # ===== 项目 =====
+# 记录已清空的项目名，阻止旧页面轮询把空目录重新建出来；持久化到 projects/_cleared.json
+_CLEARED_STATE_PATH = PROJECTS_DIR / "_cleared.json"
+
+
+def _load_cleared_projects() -> set[str]:
+    try:
+        if _CLEARED_STATE_PATH.exists():
+            data = json.loads(_CLEARED_STATE_PATH.read_text(encoding="utf-8"))
+            if isinstance(data, list):
+                return {str(x) for x in data if str(x)}
+    except Exception as _exc:
+        _diag.swallow(__name__, _exc)
+    return set()
+
+
+_CLEARED_PROJECTS: set[str] = _load_cleared_projects()
+
+
+def _save_cleared_projects():
+    try:
+        if _CLEARED_PROJECTS:
+            PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
+            _CLEARED_STATE_PATH.write_text(
+                json.dumps(sorted(_CLEARED_PROJECTS), ensure_ascii=False), encoding="utf-8"
+            )
+        elif _CLEARED_STATE_PATH.exists():
+            _CLEARED_STATE_PATH.unlink()
+    except Exception as _exc:
+        _diag.swallow(__name__, _exc)
+
+
+@app.middleware("http")
+async def reject_cleared_project(request: Request, call_next):
+    path = request.url.path
+    prefixes = ("/api/projects/", "/api/get_feedback/", "/api/clear_feedback/", "/api/get_modify_log/")
+    matched_prefix = next((p for p in prefixes if path.startswith(p)), "")
+    if matched_prefix:
+        from urllib.parse import unquote
+        raw_name = unquote(path[len(matched_prefix):].split("/", 1)[0])
+        if raw_name:
+            try:
+                pname = safe_project_name(raw_name)
+            except ValueError:
+                msg = "项目名不合法"
+                return JSONResponse({"detail": msg, "error": msg}, status_code=400)
+            if pname in _CLEARED_PROJECTS and not (PROJECTS_DIR / pname).exists():
+                msg = "项目不存在或已被删除"
+                return JSONResponse({"detail": msg, "error": msg}, status_code=404)
+    return await call_next(request)
+
+
 @app.post("/api/projects")
 def create_project(req: NewProjectRequest):
     """真正在服务器上建一本书：目录 + 空库 + 空设定，避免只改前端变量、结果写进旧书。"""
@@ -574,6 +625,8 @@ def create_project(req: NewProjectRequest):
     p = PROJECTS_DIR / name
     if p.exists():
         raise HTTPException(status_code=409, detail=f"项目《{name}》已存在，换个名字")
+    _CLEARED_PROJECTS.discard(name)
+    _save_cleared_projects()
     p.mkdir(parents=True)
     (p / "正文").mkdir(exist_ok=True)
     (p / "设定集").mkdir(exist_ok=True)
@@ -610,8 +663,20 @@ async def list_projects():
         db = d / "story.db"
         if not db.exists():
             continue
-        conn = crud.get_conn(db)
-        p = crud.get_progress(conn)
+        conn = None
+        try:
+            conn = crud.get_conn(db)
+            p = crud.get_progress(conn)
+        except Exception as _exc:
+            # 单个残留的空库/坏库不能让整个书架 500
+            _diag.swallow(__name__, _exc, f"跳过未初始化或损坏的项目库：{d.name}")
+            continue
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception as _exc:
+                    _diag.swallow(__name__, _exc)
         # title从canon.json读
         canon_path = d / "story" / "state" / "canon.json"
         title = d.name
@@ -621,7 +686,6 @@ async def list_projects():
                 title = canon.get("title", d.name)
             except Exception as _exc:
                 _diag.swallow(__name__, _exc)
-        conn.close()
         result.append({
             "name": d.name,
             "title": title,
@@ -634,6 +698,88 @@ async def list_projects():
         })
     result.sort(key=lambda x: (x["status"] != "running", -int(x["current_chapter"] or 0)))
     return result
+
+
+@app.delete("/api/projects")
+async def clear_projects():
+    """清空书架：停止任务，把所有项目目录移入回收站，返回删除数量。"""
+    import gc
+    import shutil
+    import time as _time
+    if not PROJECTS_DIR.exists():
+        return {"status": "cleared", "deleted": 0, "failed": []}
+    dirs = [d for d in PROJECTS_DIR.iterdir() if d.is_dir() and not d.name.startswith("_")]
+    for d in dirs:
+        pname = d.name
+        job = running_jobs.get(pname)
+        if job and job.get("thread") is not None and job["thread"].is_alive():
+            job["stop_event"].set()
+            for _ in range(50):
+                if not job["thread"].is_alive():
+                    break
+                await asyncio.sleep(0.1)
+        try:
+            db = get_project_db(pname)
+            conn = crud.get_conn(db)
+            try:
+                conn.execute("UPDATE progress SET status = 'stopped'")
+                conn.commit()
+                conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            finally:
+                conn.close()
+        except Exception as _exc:
+            _diag.swallow(__name__, _exc)
+        event_queues.pop(pname, None)
+        running_jobs.pop(pname, None)
+    gc.collect()
+    await asyncio.sleep(0.2)
+    trash = PROJECTS_DIR.parent / "projects_trash"
+    trash.mkdir(parents=True, exist_ok=True)
+    stamp = _time.strftime("%Y%m%d_%H%M%S")
+    moved = 0
+    failed = []
+    for d in dirs:
+        if not d.exists():
+            continue
+        target = trash / f"{d.name}_cleared_{stamp}"
+        suffix = 1
+        while target.exists():
+            suffix += 1
+            target = trash / f"{d.name}_cleared_{stamp}_{suffix}"
+        ok = False
+        for _ in range(8):
+            try:
+                shutil.move(str(d), str(target))
+                ok = True
+                break
+            except Exception:
+                gc.collect()
+                await asyncio.sleep(0.2)
+        if ok:
+            moved += 1
+            _CLEARED_PROJECTS.add(d.name)
+        else:
+            failed.append(d.name)
+    _save_cleared_projects()
+    # 清空瞬间旧页面可能在并发请求里回建空目录，稍等再扫一遍
+    await asyncio.sleep(0.4)
+    for d in list(PROJECTS_DIR.iterdir()):
+        if d.is_dir() and not d.name.startswith("_") and d.name in _CLEARED_PROJECTS:
+            target = trash / f"{d.name}_cleared_{stamp}_sweep"
+            suffix = 1
+            while target.exists():
+                suffix += 1
+                target = trash / f"{d.name}_cleared_{stamp}_sweep_{suffix}"
+            try:
+                shutil.move(str(d), str(target))
+                moved += 1
+            except Exception as _exc:
+                _diag.swallow(__name__, _exc)
+    if failed:
+        log.warning(f"清空书架：成功 {moved} 个，失败 {len(failed)} 个：{failed}")
+    else:
+        log.info(f"清空书架：已移入回收站 {moved} 个项目")
+    return {"status": "cleared" if not failed else "partial", "deleted": moved, "failed": failed}
 
 
 @app.delete("/api/projects/{name}")
@@ -699,10 +845,14 @@ async def delete_project(name: str):
         if not moved:
             try:
                 pdir.rename(PROJECTS_DIR / f"_删除中_{pname}_{int(time.time())}")
+                _CLEARED_PROJECTS.add(pname)
+                _save_cleared_projects()
                 return {"status": "deleted_pending", "message": "项目已移入待清理区，将在下次启动时处理"}
             except Exception:
                 raise HTTPException(500, f"删除失败：文件被占用，请关闭所有打开此项目的页面后重试")
         log.info(f"项目 {pname} 已移入回收站：{target}")
+    _CLEARED_PROJECTS.add(pname)
+    _save_cleared_projects()
     
     # 清理running_jobs
     if pname in running_jobs:

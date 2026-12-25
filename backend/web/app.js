@@ -591,6 +591,39 @@ async function deleteProject(name) {
   });
 }
 
+async function clearAllProjects() {
+  showConfirm('确认清空书架里的全部作品？所有内容都会删除', async () => {
+    try {
+      const res = await fetch('/api/projects', {method: 'DELETE'});
+      if (!res.ok) {
+        const err = await res.text();
+        uiAlert('清空失败：' + err, '清空失败');
+        return;
+      }
+      const result = await res.json();
+      if (result.failed && result.failed.length) {
+        uiAlert('部分作品未能删除：' + result.failed.join('、'), '部分失败');
+      }
+      Object.keys(localStorage).forEach(k => {
+        if (k === 'current_project' || k === 'last_book' || k.startsWith('title_') || k.startsWith('chat_history_') || k.startsWith('read_pos_')) {
+          localStorage.removeItem(k);
+        }
+      });
+      currentProject = '';
+      currentReadBook = '';
+      if (window._es) {
+        try { window._es.close(); } catch (e) {}
+        window._es = null;
+      }
+      await loadProjects();
+      if (document.getElementById('page-read').classList.contains('active')) await loadRead();
+      toast('书架已清空');
+    } catch (e) {
+      uiAlert('清空失败：' + e.message, '清空失败');
+    }
+  });
+}
+
 async function createProject() {
   const name = document.getElementById('newName').value.trim();
   if (!name) return toast('请输入项目名');
@@ -633,7 +666,7 @@ function chatEmptyHtml() {
   </div>`;
 }
 
-// 首页动态：灵感卡片一键填入输入框
+// 首页：灵感卡片一键填入输入框
 function fillChat(text) {
   const inp = document.getElementById('chatInput');
   if (!inp) return;
@@ -648,47 +681,10 @@ function fillChat(text) {
   }
 }
 
-// 首页动态：占位文案轮播 + 鼠标轻微视差（遵循系统“减少动态效果”设置）
-const _chatPlaceholders = [
-  '输入你的想法...',
-  '例：帮我写本重生打铁的书，10章',
-  '试试：给主角加一个反转伏笔',
-  '或者：梳理一下这本书的世界观',
-];
-let _chatPlaceholderTimer = null;
-
+// 首页输入框：静态提示，不再轮播占位文案，也不监听鼠标做视差
 function initChatScene() {
-  const page = document.getElementById('page-chat');
-  if (!page) return;
   const inp = document.getElementById('chatInput');
-  if (inp) {
-    let idx = 0;
-    if (_chatPlaceholderTimer) clearInterval(_chatPlaceholderTimer);
-    _chatPlaceholderTimer = setInterval(() => {
-      if (document.activeElement === inp || inp.value) return;
-      idx = (idx + 1) % _chatPlaceholders.length;
-      inp.setAttribute('placeholder', _chatPlaceholders[idx]);
-    }, 3800);
-  }
-  const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  if (reduce || page.dataset.sceneReady) return;
-  page.dataset.sceneReady = '1';
-  let raf = null;
-  page.addEventListener('pointermove', (e) => {
-    const r = page.getBoundingClientRect();
-    const x = (e.clientX - r.left) / Math.max(1, r.width) - 0.5;
-    const y = (e.clientY - r.top) / Math.max(1, r.height) - 0.5;
-    if (raf) return;
-    raf = requestAnimationFrame(() => {
-      raf = null;
-      page.style.setProperty('--px', x.toFixed(3));
-      page.style.setProperty('--py', y.toFixed(3));
-    });
-  }, { passive: true });
-  page.addEventListener('pointerleave', () => {
-    page.style.setProperty('--px', '0');
-    page.style.setProperty('--py', '0');
-  }, { passive: true });
+  if (inp) inp.setAttribute('placeholder', '输入你的想法...');
 }
 // 按项目加载对话历史
 function loadChatHistory() {
@@ -1430,6 +1426,8 @@ async function loadRead() {
   const list = document.getElementById('readList');
   const shell = _readerShell();
   if (!list) return;
+  const clearBtn = document.getElementById('btnClearShelf');
+  if (clearBtn) clearBtn.classList.remove('has-books');
   const seq = ++_readSeq;
   if (shell) { shell.dataset.view = 'shelf'; shell.classList.remove('toc-open'); }
   _setReaderFull(false);
@@ -1445,6 +1443,7 @@ async function loadRead() {
   }
   // 期间用户已经点进某本书，别把目录盖回书架
   if (seq !== _readSeq || (shell && shell.dataset.view !== 'shelf')) return;
+  if (clearBtn) clearBtn.classList.toggle('has-books', !!(projects && projects.length));
   if (!projects || !projects.length) {
     list.innerHTML = `<div class="shelf-empty">
         <div class="se-title">还没有书</div>

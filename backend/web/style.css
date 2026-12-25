@@ -874,6 +874,9 @@ select[data-cs] { display: none !important; }
 .toc-head { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--border); flex: 0 0 auto; }
 .toc-icon { width: 32px; height: 32px; border-radius: 10px; border: 1px solid var(--border); background: transparent; color: var(--text-dim); font-size: 14px; cursor: pointer; flex: 0 0 auto; }
 .toc-icon:hover { color: var(--text); border-color: var(--border-strong); }
+.shelf-clear-btn { display: none; align-items: center; justify-content: center; height: 30px; min-height: 0; padding: 0 10px; border-radius: 9px; border: 1px solid rgba(255, 107, 107, .32); background: rgba(255, 107, 107, .08); color: var(--red); font-family: inherit; font-size: 12px; cursor: pointer; flex: 0 0 auto; white-space: nowrap; }
+.shelf-clear-btn:hover { border-color: rgba(255, 107, 107, .55); background: rgba(255, 107, 107, .16); }
+.reader-shell[data-view="shelf"] .shelf-clear-btn.has-books { display: inline-flex; }
 .toc-titling { flex: 1 1 auto; min-width: 0; }
 .toc-book { font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .toc-sub { font-size: 11px; color: var(--text-faint); margin-top: 2px; }
@@ -1240,19 +1243,13 @@ body {
   box-shadow: 10px 0 32px rgba(0, 0, 0, 0.24);
 }
 .logo { padding-bottom: 18px; }
-.logo img { animation: logoFloat 4.5s ease-in-out infinite; }
-.logo span { filter: drop-shadow(0 0 12px rgba(190, 240, 120, 0.22)); letter-spacing: 0.6px; }
-@keyframes logoFloat {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-2.5px); }
-}
+.logo span { letter-spacing: 0.6px; }
 .nav-item { transition: all 0.22s cubic-bezier(0.4, 0, 0.2, 1); }
 .nav-item:hover { transform: translateX(2px); }
 .nav-item.active {
   background: linear-gradient(90deg, rgba(181, 217, 106, 0.24), rgba(181, 217, 106, 0.02));
   box-shadow: inset 0 0 0 1px rgba(190, 240, 120, 0.10), 0 4px 16px rgba(0, 0, 0, 0.18);
 }
-.nav-item.active .nav-icon { filter: drop-shadow(0 0 6px rgba(190, 240, 120, 0.55)); }
 .sidebar-foot {
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.045), rgba(0, 0, 0, 0.18));
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
@@ -1283,7 +1280,6 @@ body {
   background-image: radial-gradient(circle at 30% 0%, rgba(190, 240, 120, 0.13), transparent 58%);
   border-color: rgba(160, 210, 90, 0.18);
 }
-.stat .num { filter: drop-shadow(0 0 14px rgba(190, 240, 120, 0.22)); }
 .stat:hover { transform: translateY(-4px); box-shadow: 0 14px 34px rgba(0, 0, 0, 0.32); }
 .project-item {
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.035), rgba(0, 0, 0, 0.16));
@@ -1295,20 +1291,14 @@ body {
   border-color: rgba(190, 240, 120, 0.38);
 }
 
-/* 按钮：流光渐变 */
+/* 按钮：渐变 */
 .btn-primary, .btn-ai {
   background-image: linear-gradient(120deg, #7fa833 0%, #a9d35a 45%, #c9ee7a 55%, #7fa833 100%);
-  background-size: 220% 100%;
-  animation: btnFlow 7s ease infinite;
   box-shadow: 0 4px 20px rgba(138, 174, 60, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.22);
 }
 .btn-primary:hover, .btn-ai:hover { filter: brightness(1.06); }
 .btn-ghost { transition: all 0.2s ease; }
 .btn-ghost:hover { box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22); }
-@keyframes btnFlow {
-  0%, 100% { background-position: 0% 50%; }
-  50% { background-position: 100% 50%; }
-}
 
 /* 表单聚焦：柔和外发光 */
 input:focus, textarea:focus, select:focus {
@@ -1322,69 +1312,14 @@ input:focus, textarea:focus, select:focus {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .logo img, .btn-primary, .btn-ai { animation: none !important; }
   .card:hover, .stat:hover, .project-item:hover, .nav-item:hover { transform: none; }
 }
 
 /* =========================================================
-   v111 首页动态：墨绿极光 · 灵感落笔（2026-12）
-   仅作用于 #page-chat 首屏与输入栏，不改业务逻辑
+   首页静态版式（v111 墨绿视觉 · 2026-12）
+   仅作用于 #page-chat 首屏与输入栏，保留静态排版，不含常驻动效
    ========================================================= */
-#page-chat { position: relative; isolation: isolate; --px: 0; --py: 0; }
-#page-chat .chat-scene {
-  position: absolute; inset: -28px -28px -150px -28px;
-  overflow: hidden; pointer-events: none; z-index: 0;
-}
-.chat-grid {
-  position: absolute; inset: -20%;
-  background-image:
-    linear-gradient(rgba(190, 240, 120, 0.055) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(190, 240, 120, 0.055) 1px, transparent 1px);
-  background-size: 46px 46px;
-  -webkit-mask-image: radial-gradient(ellipse 62% 56% at 50% 38%, #000 12%, transparent 78%);
-  mask-image: radial-gradient(ellipse 62% 56% at 50% 38%, #000 12%, transparent 78%);
-  animation: chatGridDrift 24s linear infinite;
-  opacity: 0.85;
-}
-.chat-beam {
-  position: absolute; top: -30%; left: -30%; width: 55%; height: 160%;
-  background: linear-gradient(90deg, transparent, rgba(190, 240, 120, 0.10), rgba(228, 168, 92, 0.05), transparent);
-  filter: blur(10px); transform: rotate(22deg);
-  animation: chatBeamSweep 12s ease-in-out infinite;
-}
-.chat-orb {
-  position: absolute; border-radius: 50%; filter: blur(64px); opacity: 0.55;
-  will-change: transform;
-  translate: calc(var(--px, 0) * -26px) calc(var(--py, 0) * -18px);
-  transition: translate 0.6s cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-.orb-a {
-  width: 340px; height: 340px; left: 5%; top: 1%;
-  background: radial-gradient(circle, rgba(175, 224, 96, 0.55), rgba(100, 150, 55, 0.12) 58%, transparent 72%);
-  animation: chatOrbA 19s ease-in-out infinite;
-}
-.orb-b {
-  width: 300px; height: 300px; right: 2%; top: 12%;
-  background: radial-gradient(circle, rgba(228, 168, 92, 0.42), rgba(160, 110, 50, 0.10) 56%, transparent 72%);
-  animation: chatOrbB 23s ease-in-out infinite;
-}
-.orb-c {
-  width: 260px; height: 260px; left: 42%; bottom: 6%;
-  background: radial-gradient(circle, rgba(120, 200, 150, 0.32), transparent 70%);
-  animation: chatOrbC 21s ease-in-out infinite;
-}
-.chat-stars {
-  position: absolute; inset: 0;
-  background-image:
-    radial-gradient(circle, rgba(230, 255, 180, 0.75) 1px, transparent 1.6px),
-    radial-gradient(circle, rgba(255, 230, 170, 0.55) 1px, transparent 1.6px),
-    radial-gradient(circle, rgba(190, 240, 120, 0.45) 1.5px, transparent 2px);
-  background-size: 120px 120px, 180px 180px, 260px 260px;
-  background-position: 0 0, 40px 60px, 90px 30px;
-  -webkit-mask-image: linear-gradient(180deg, #000, transparent 78%);
-  mask-image: linear-gradient(180deg, #000, transparent 78%);
-  animation: chatStarsTwinkle 9s ease-in-out infinite alternate, chatStarsDrift 38s linear infinite;
-}
+#page-chat { position: relative; isolation: isolate; }
 
 #chatBox {
   position: relative; z-index: 2;
@@ -1396,7 +1331,6 @@ input:focus, textarea:focus, select:focus {
   max-width: 780px; margin: 0 auto;
   padding: clamp(16px, 4.5vh, 46px) 8px 24px;
   text-align: center; position: relative; z-index: 2;
-  animation: heroRise 0.75s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
 }
 .hero-orb {
   position: relative; width: 132px; height: 132px; margin: 0 auto 10px;
@@ -1404,19 +1338,15 @@ input:focus, textarea:focus, select:focus {
 }
 .hero-logo {
   position: relative; z-index: 2; width: 80px; height: 80px; object-fit: contain;
-  filter: drop-shadow(0 0 24px rgba(190, 240, 120, 0.4));
-  animation: heroFloat 5.2s ease-in-out infinite;
 }
 .hero-halo {
   position: absolute; border-radius: 50%; filter: blur(16px); opacity: 0.65;
-  animation: heroHalo 5.6s ease-in-out infinite;
 }
 .halo-a { width: 112px; height: 112px; background: radial-gradient(circle, rgba(190, 240, 120, 0.58), transparent 68%); }
-.halo-b { width: 136px; height: 136px; background: radial-gradient(circle, rgba(228, 168, 92, 0.36), transparent 70%); animation-delay: -2.4s; }
+.halo-b { width: 136px; height: 136px; background: radial-gradient(circle, rgba(228, 168, 92, 0.36), transparent 70%); }
 .hero-ring {
   position: absolute; inset: 4px; border-radius: 50%;
   border: 1px dashed rgba(190, 240, 120, 0.38);
-  animation: chatSpin 20s linear infinite;
 }
 .hero-ring::after {
   content: ''; position: absolute; top: -3px; left: 50%;
@@ -1426,11 +1356,10 @@ input:focus, textarea:focus, select:focus {
 .hero-spark {
   position: absolute; width: 5px; height: 5px; border-radius: 50%;
   background: #e9ffc0; box-shadow: 0 0 12px 2px rgba(190, 240, 120, 0.75);
-  animation: heroSpark 3.6s ease-in-out infinite;
 }
 .spark-a { top: 16px; right: 18px; }
-.spark-b { bottom: 24px; left: 12px; animation-delay: -1.2s; background: #ffdca3; box-shadow: 0 0 12px 2px rgba(228, 168, 92, 0.7); }
-.spark-c { top: 42px; left: 4px; animation-delay: -2.1s; width: 4px; height: 4px; }
+.spark-b { bottom: 24px; left: 12px; background: #ffdca3; box-shadow: 0 0 12px 2px rgba(228, 168, 92, 0.7); }
+.spark-c { top: 42px; left: 4px; width: 4px; height: 4px; }
 
 .hero-kicker {
   display: inline-flex; align-items: center; gap: 8px;
@@ -1443,21 +1372,17 @@ input:focus, textarea:focus, select:focus {
 }
 .hero-dot {
   width: 6px; height: 6px; border-radius: 50%; background: #b9e86a;
-  animation: heroDotPulse 2.2s ease-out infinite;
 }
 .hero-title {
   margin: 0 0 12px; font-size: clamp(26px, 4.4vw, 42px); line-height: 1.28;
   font-weight: 800; letter-spacing: 0.5px; color: #f0f8e8;
   text-wrap: balance;
-  filter: drop-shadow(0 4px 24px rgba(0, 0, 0, 0.3));
 }
 .hero-gradient {
   display: inline-block;
   background: linear-gradient(100deg, #f3ffd9 0%, #c9ee7a 28%, #f0c784 52%, #c9ee7a 74%, #f3ffd9 100%);
-  background-size: 220% 100%;
   -webkit-background-clip: text; background-clip: text;
   -webkit-text-fill-color: transparent; color: transparent;
-  animation: heroShimmer 6.5s linear infinite;
 }
 .hero-sub {
   margin-bottom: 22px; color: var(--text-dim);
@@ -1477,11 +1402,7 @@ input:focus, textarea:focus, select:focus {
   cursor: pointer; overflow: hidden;
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.06);
   transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), border-color 0.22s, box-shadow 0.22s, color 0.22s;
-  animation: chipRise 0.55s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
 }
-.hero-chip:nth-child(1) { animation-delay: 0.18s; }
-.hero-chip:nth-child(2) { animation-delay: 0.28s; }
-.hero-chip:nth-child(3) { animation-delay: 0.38s; }
 .hero-chip::before {
   content: ''; position: absolute; top: 0; left: -120%; width: 70%; height: 100%;
   background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.18), transparent);
@@ -1494,7 +1415,7 @@ input:focus, textarea:focus, select:focus {
 }
 .hero-chip:hover::before { left: 130%; }
 .hero-chip:active { transform: translateY(-1px) scale(0.98); }
-.chip-ico { color: #c9ee7a; font-size: 12px; filter: drop-shadow(0 0 6px rgba(190, 240, 120, 0.6)); }
+.chip-ico { color: #c9ee7a; font-size: 12px; }
 .hero-hint { font-size: 12px; color: var(--text-faint); letter-spacing: 0.3px; }
 .hero-key {
   display: inline-block; padding: 2px 7px; margin-right: 4px; border-radius: 6px;
@@ -1502,7 +1423,7 @@ input:focus, textarea:focus, select:focus {
   color: #b9cc9f; font-size: 11px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
 }
 
-/* 底部输入栏：玻璃dock + 流光描边 */
+/* 底部输入栏：玻璃dock + 描边 */
 .chat-dock {
   background: linear-gradient(180deg, rgba(10, 18, 13, 0), rgba(10, 18, 13, 0.86) 36%, rgba(10, 18, 13, 0.98) 100%);
   backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
@@ -1532,14 +1453,7 @@ input:focus, textarea:focus, select:focus {
   background: rgba(190, 240, 120, 0.14);
   box-shadow: 0 8px 26px rgba(0, 0, 0, 0.24);
 }
-.chat-input-wrap::before {
-  content: ''; position: absolute; inset: -120%;
-  background: conic-gradient(from 0deg, transparent 0deg 210deg, rgba(190, 240, 120, 0.95) 280deg, rgba(228, 168, 92, 0.9) 320deg, transparent 360deg);
-  animation: chatSpin 6s linear infinite;
-  opacity: 0.35; transition: opacity 0.3s;
-}
 .chat-input-wrap:focus-within { background: rgba(190, 240, 120, 0.26); }
-.chat-input-wrap:focus-within::before { opacity: 1; }
 .chat-input-wrap.is-pulse { animation: inputPulse 0.45s ease; }
 #chatInput {
   position: relative; z-index: 1; flex: 1; width: 100%;
@@ -1554,93 +1468,16 @@ input:focus, textarea:focus, select:focus {
   position: relative; flex: 0 0 44px; width: 44px; height: 44px; padding: 0;
   border-radius: 50% !important;
   display: flex; align-items: center; justify-content: center;
-  animation: sendGlow 3.2s ease-in-out infinite, btnFlow 7s ease infinite;
-}
-.chat-send-btn::after {
-  content: ''; position: absolute; inset: -4px; border-radius: 50%;
-  border: 1px solid rgba(190, 240, 120, 0.35); opacity: 0;
-  animation: sendRing 3.2s ease-out infinite; pointer-events: none;
 }
 .chat-send-btn:hover { transform: translateY(-2px) scale(1.04); }
 
-@keyframes chatGridDrift {
-  from { background-position: 0 0, 0 0; }
-  to { background-position: 46px 46px, 46px 46px; }
-}
-@keyframes chatBeamSweep {
-  0% { transform: translateX(-30vw) rotate(22deg); opacity: 0; }
-  18% { opacity: 0.9; }
-  50% { transform: translateX(70vw) rotate(22deg); opacity: 0.55; }
-  82% { opacity: 0.9; }
-  100% { transform: translateX(160vw) rotate(22deg); opacity: 0; }
-}
-@keyframes chatOrbA {
-  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
-  50% { transform: translate3d(42px, 26px, 0) scale(1.12); }
-}
-@keyframes chatOrbB {
-  0%, 100% { transform: translate3d(0, 0, 0) scale(1.05); }
-  50% { transform: translate3d(-38px, 34px, 0) scale(0.94); }
-}
-@keyframes chatOrbC {
-  0%, 100% { transform: translate3d(0, 0, 0) scale(0.96); }
-  50% { transform: translate3d(26px, -30px, 0) scale(1.1); }
-}
-@keyframes chatStarsTwinkle { from { opacity: 0.24; } to { opacity: 0.62; } }
-@keyframes chatStarsDrift {
-  from { background-position: 0 0, 40px 60px, 90px 30px; }
-  to { background-position: 120px 120px, 220px 240px, 350px 290px; }
-}
-@keyframes heroRise {
-  from { opacity: 0; transform: translateY(16px) scale(0.985); filter: blur(6px); }
-  to { opacity: 1; transform: none; filter: blur(0); }
-}
-@keyframes heroFloat {
-  0%, 100% { transform: translateY(0) rotate(-1deg); }
-  50% { transform: translateY(-7px) rotate(1deg); }
-}
-@keyframes heroHalo {
-  0%, 100% { transform: scale(0.92); opacity: 0.5; }
-  50% { transform: scale(1.1); opacity: 0.78; }
-}
-@keyframes chatSpin { to { transform: rotate(360deg); } }
-@keyframes heroSpark {
-  0%, 100% { transform: translateY(0) scale(0.8); opacity: 0.35; }
-  50% { transform: translateY(-9px) scale(1.25); opacity: 1; }
-}
-@keyframes heroDotPulse {
-  0% { box-shadow: 0 0 0 0 rgba(185, 232, 106, 0.55); }
-  70% { box-shadow: 0 0 0 7px rgba(185, 232, 106, 0); }
-  100% { box-shadow: 0 0 0 0 rgba(185, 232, 106, 0); }
-}
-@keyframes heroShimmer {
-  0% { background-position: 0% 50%; }
-  100% { background-position: 220% 50%; }
-}
-@keyframes chipRise {
-  from { opacity: 0; transform: translateY(10px) scale(0.96); }
-  to { opacity: 1; transform: none; }
-}
 @keyframes inputPulse {
   0% { transform: scale(1); }
   35% { transform: scale(1.018); }
   100% { transform: scale(1); }
 }
-@keyframes sendGlow {
-  0%, 100% { box-shadow: 0 4px 20px rgba(138, 174, 60, 0.3), 0 0 0 0 rgba(190, 240, 120, 0.18); }
-  50% { box-shadow: 0 6px 26px rgba(138, 174, 60, 0.42), 0 0 22px 2px rgba(190, 240, 120, 0.16); }
-}
-@keyframes sendRing {
-  0% { transform: scale(0.9); opacity: 0.55; }
-  75%, 100% { transform: scale(1.35); opacity: 0; }
-}
 
 @media (max-width: 768px) {
-  #page-chat .chat-scene { inset: -12px -12px -140px -12px; }
-  .chat-orb { filter: blur(48px); opacity: 0.45; }
-  .orb-a { width: 240px; height: 240px; }
-  .orb-b { width: 220px; height: 220px; }
-  .orb-c { display: none; }
   .chat-empty { padding: 14px 0 18px; }
   .hero-orb { width: 108px; height: 108px; margin-bottom: 8px; }
   .hero-logo { width: 64px; height: 64px; }
@@ -1654,14 +1491,29 @@ input:focus, textarea:focus, select:focus {
   .hero-chip { padding: 9px 13px; font-size: 12px; min-height: 0; }
   .hero-hint { font-size: 11px; }
   .chat-dock-inner { gap: 7px; }
+
+  /* 手机端性能模式：关闭毛玻璃模糊，保留静态墨绿视觉 */
+  body { background-attachment: scroll; }
+  *, *::before, *::after {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .chat-grid, .chat-beam, .chat-orb, .chat-stars,
-  .hero-logo, .hero-halo, .hero-ring, .hero-spark, .hero-dot, .hero-gradient,
-  .hero-chip, .chat-input-wrap::before, .chat-send-btn, .chat-send-btn::after {
-    animation: none !important;
-  }
-  .chat-orb, .chat-stars, .chat-beam { opacity: 0.28; }
   .hero-chip:hover, .chat-tool-btn:hover, .chat-send-btn:hover { transform: none; }
+}
+
+/* 全局隐藏滚动条（保留滚动与触摸滑动），并去掉输入框右下角的拖拽方块 */
+* {
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+}
+*::-webkit-scrollbar { display: none !important; width: 0 !important; height: 0 !important; }
+*::-webkit-scrollbar-thumb,
+*::-webkit-scrollbar-track,
+*::-webkit-scrollbar-corner { display: none !important; background: transparent !important; }
+*::-webkit-resizer { display: none !important; }
+@media (max-width: 768px) {
+  textarea, textarea.dlg-input, #chEditArea { resize: none !important; }
 }
