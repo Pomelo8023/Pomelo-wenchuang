@@ -18,7 +18,7 @@
 </p>
 
 <div align="center">
-  <img src="docs/preview.png" alt="Pomelo 文创首页预览" width="92%">
+  <img src="docs/home-demo.gif" alt="Pomelo 文创首页动态预览" width="92%">
 </div>
 
 ---
