@@ -16,7 +16,7 @@ from fastapi.responses import Response, StreamingResponse, FileResponse, JSONRes
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-from config import get_project_db, get_project_dir, PROJECTS_DIR, VERSION, safe_project_name
+from config import get_project_db, get_project_dir, PROJECTS_DIR, VERSION, KEYS_PATH, safe_project_name
 from database import crud
 from engine import engine as engine_module
 from engine.llm import chat
@@ -1184,7 +1184,7 @@ async def generate_cover(req: CoverReq):
     """用 Agnes Image 生成网文封面（3:4 竖版）"""
     import requests
     keys = {}
-    for kp in (Path(__file__).parent / "api_keys.json", Path(__file__).resolve().parent.parent / "api_keys.json"):
+    for kp in (KEYS_PATH, Path(__file__).parent / "api_keys.json", Path(__file__).resolve().parent.parent / "api_keys.json"):
         if kp.exists():
             try:
                 keys = json.loads(kp.read_text(encoding="utf-8"))
@@ -2554,6 +2554,18 @@ if __name__ == "__main__":
     import os as _os
     PORT = int(_os.environ.get("POMELO_PORT", "8000") or 8000)
 
+    if frozen:
+        try:
+            import ctypes
+            ctypes.windll.kernel32.SetConsoleTitleW("Pomelo文创 · 关闭本窗口即可停止服务")
+        except Exception as _exc:
+            _diag.swallow(__name__, _exc)
+        print("=" * 56)
+        print("  Pomelo文创 正在启动，请稍等几秒，浏览器会自动打开...")
+        print(f"  数据保存在：{Path(sys.executable).resolve().parent}")
+        print("  关闭本窗口即可停止服务")
+        print("=" * 56, flush=True)
+
     # 自动打开浏览器（POMELO_NO_BROWSER=1 可用于无界面测试/后台服务）
     def open_browser():
         try:
@@ -2585,8 +2597,23 @@ if __name__ == "__main__":
             s.close()
 
     if _port_busy(PORT):
+        # 双击第二次时：如果占端口的就是 Pomelo文创 自己，直接打开页面，不报错吓新手
+        _already_running = False
+        try:
+            import urllib.request
+            with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/api/health", timeout=1.5) as _resp:
+                _health = json.loads(_resp.read().decode("utf-8"))
+            _already_running = isinstance(_health, dict) and _health.get("status") == "ok" and "version" in _health
+        except Exception as _exc:
+            _diag.swallow(__name__, _exc)
+        if _already_running:
+            print(f"Pomelo文创 已在运行，直接为你打开页面：http://127.0.0.1:{PORT}")
+            if not _os.environ.get("POMELO_NO_BROWSER"):
+                open_browser()
+            time.sleep(2)
+            sys.exit(0)
         print("=" * 56)
-        print(f"  {PORT} 端口已被占用，Pomelo文创 无法启动。")
+        print(f"  {PORT} 端口已被其他程序占用，Pomelo文创 无法启动。")
         print(f"  常见原因：另一个程序（如旧实例、其他本地服务）占着 {PORT}。")
         print("  关掉那个程序后重新双击本程序即可。")
         print("=" * 56)

@@ -9,6 +9,7 @@
   <img alt="Vanilla JS" src="https://img.shields.io/badge/Frontend-Vanilla%20JS-F7DF1E?style=flat-square&logo=javascript&logoColor=black">
   <img alt="Tests" src="https://img.shields.io/badge/Tests-329%20passed-2e7d32?style=flat-square&logo=pytest&logoColor=white">
   <img alt="License" src="https://img.shields.io/badge/License-MIT-3da639?style=flat-square">
+  <a href="https://github.com/Pomelo8023/Pomelo-wenchuang/releases/latest"><img alt="Windows EXE" src="https://img.shields.io/github/v/release/Pomelo8023/Pomelo-wenchuang?style=flat-square&logo=github&label=Windows%20EXE"></a>
   <img alt="Platform" src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-0078D6?style=flat-square&logo=windows&logoColor=white">
 </p>
 
@@ -61,6 +62,20 @@ flowchart LR
     L --> C
 ```
 
+## ⬇️ 直接下载 Windows 版（新手推荐）
+
+> **不用装 Python，不用敲命令，下载双击就能用。**
+
+👉 **[前往 Releases 下载最新版 `Pomelo文创.exe`](https://github.com/Pomelo8023/Pomelo-wenchuang/releases/latest)**
+
+1. 下载 `Pomelo文创.exe`，放到一个自己找得到的文件夹（例如 `D:\Pomelo文创\`，不建议放 `C:\Program Files`）。
+2. 双击运行，等几秒浏览器会自动打开 `http://127.0.0.1:8000`；重复双击不会重复启动，会直接打开页面。
+3. 第一次使用在页面左侧 **「密钥」** 填入 API Key；`projects/` 书稿、`api_keys.json` 密钥、`logs/` 日志都自动保存在 exe 同目录，关掉黑色窗口即停止服务。
+4. 如果 Windows 提示“已保护你的电脑”，点 **更多信息 → 仍要运行**（自打包程序可能被杀毒软件误报，也可添加信任）。
+5. 手机访问：手机与电脑连接同一 Wi-Fi，打开黑色窗口里显示的局域网地址。
+
+> 仅支持 Windows 10/11 64 位；macOS / Linux 用户请按下文拉取源码运行。
+
 ## 📥 获取代码（终端 / 宝塔）
 
 仓库是公开的，默认分支 `main`，**无需账号或令牌**即可拉取。仓库不包含任何书稿和 API 密钥（`projects/`、`*.db`、`api_keys.json` 等均在 `.gitignore` 中）。
@@ -107,7 +122,11 @@ cd Pomelo-wenchuang
 
 ## 🚀 快速开始
 
-### 方式一：双击启动（推荐）
+### 方式一：Windows exe 双击启动（新手推荐）
+
+直接到 [Releases](https://github.com/Pomelo8023/Pomelo-wenchuang/releases/latest) 下载 `Pomelo文创.exe` 双击即可。
+
+### 方式二：源码双击启动（已装 Python）
 
 直接双击项目根目录的 **`启动服务.bat`**：
 
@@ -115,7 +134,7 @@ cd Pomelo-wenchuang
 - 启动后端并自动打开浏览器 `http://127.0.0.1:8000`
 - 若服务已在运行，双击脚本会直接打开页面，不重复占用 8000 端口
 
-### 方式二：手动启动
+### 方式三：手动启动
 
 ```bash
 cd backend
@@ -160,8 +179,9 @@ Pomelo文创/
 │   ├── web/                 # 前端静态页面（原生 HTML / CSS / JS）
 │   └── tests/               # pytest 自动化测试
 ├── docs/                    # 仓库展示素材（README 横幅等）
-├── scripts/                 # 历史辅助脚本
-├── 启动服务.bat              # 一键启动脚本（Windows）
+├── scripts/                 # 辅助脚本（含 build_exe.ps1 一键打包 exe）
+├── .github/workflows/       # CI：pylint 与打 tag 自动构建 Windows exe 发布 Release
+├── 启动服务.bat              # 一键启动脚本（Windows 源码运行）
 ├── 使用说明.txt              # 使用说明
 └── requirements.txt
 ```

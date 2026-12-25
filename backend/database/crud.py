@@ -3,11 +3,20 @@
 import json
 import re
 import sqlite3
+import sys
 from pathlib import Path
 import diagnostics as _diag
 
 
 _migrated: set[str] = set()
+
+
+def _schema_path() -> Path:
+    """schema.sql 位置：开发时在 database/，打包后在 PyInstaller 解包目录。"""
+    meipass = getattr(sys, "_MEIPASS", None)
+    if getattr(sys, "frozen", False) and meipass:
+        return Path(meipass) / "database" / "schema.sql"
+    return Path(__file__).parent / "schema.sql"
 
 
 def loads_obj(raw) -> dict:
@@ -49,7 +58,7 @@ def migrate_schema(conn: sqlite3.Connection):
     """轻量 schema 迁移：旧项目 DB 打开时自动补齐缺失表/列（幂等）。"""
     # 1) 执行 schema.sql 中全部 CREATE TABLE IF NOT EXISTS / 索引，旧库缺哪张补哪张，不破坏已有数据
     try:
-        schema = Path(__file__).parent / "schema.sql"
+        schema = _schema_path()
         if schema.exists():
             conn.executescript(schema.read_text(encoding="utf-8"))
             conn.commit()
@@ -96,7 +105,7 @@ def migrate_schema(conn: sqlite3.Connection):
 
 
 def init_db(db_path: str | Path):
-    schema = Path(__file__).parent / "schema.sql"
+    schema = _schema_path()
     Path(db_path).parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(db_path))
     conn.executescript(schema.read_text(encoding="utf-8"))

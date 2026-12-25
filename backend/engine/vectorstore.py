@@ -1,14 +1,18 @@
 # -*- coding: utf-8 -*-
 """向量RAG：章节语义检索"""
 import chromadb
+import sys
 from pathlib import Path
 from chromadb.config import Settings
 
 _client = None
 _collections = {}
 
-# 绝对路径：避免从不同目录启动后端时 chroma_db 写到不同地方
-_CHROMA_DIR = str(Path(__file__).resolve().parent.parent / "chroma_db")
+# 绝对路径：避免从不同目录启动后端时 chroma_db 写到不同地方；打包后跟 exe 同目录
+if getattr(sys, "frozen", False):
+    _CHROMA_DIR = str(Path(sys.executable).resolve().parent / "chroma_db")
+else:
+    _CHROMA_DIR = str(Path(__file__).resolve().parent.parent / "chroma_db")
 
 
 def get_collection(project: str):

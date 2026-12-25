@@ -8,11 +8,16 @@ from __future__ import annotations
 
 import json
 import pathlib
+import sys
 import threading
 import time
 import traceback
 
-_LOG = pathlib.Path(__file__).resolve().parent / "logs" / "app.log"
+# 打包成 exe 后 __file__ 在只读/临时的解包目录里，日志要写到 exe 同目录才留得住
+if getattr(sys, "frozen", False):
+    _LOG = pathlib.Path(sys.executable).resolve().parent / "logs" / "app.log"
+else:
+    _LOG = pathlib.Path(__file__).resolve().parent / "logs" / "app.log"
 _MAX_BYTES = 5 * 1024 * 1024
 _lock = threading.Lock()
 _counts: dict[str, int] = {}
