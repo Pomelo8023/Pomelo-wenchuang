@@ -1,0 +1,1118 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<script>
+/* 清掉同源遗留的 Service Worker / 缓存，避免手机浏览器一直显示旧页面 */
+(function () {
+  if ('serviceWorker' in navigator && navigator.serviceWorker.getRegistrations) {
+    navigator.serviceWorker.getRegistrations().then(function (rs) {
+      rs.forEach(function (r) { r.unregister(); });
+    }).catch(function () {});
+  }
+  if (window.caches && caches.keys) {
+    caches.keys().then(function (ks) {
+      ks.forEach(function (k) { caches.delete(k); });
+    }).catch(function () {});
+  }
+})();
+</script>
+<meta name="theme-color" content="#0f0f1a">
+<title>Pomelo文创</title>
+<link rel="icon" href="/favicon.ico">
+<link rel="stylesheet" href="/style.css?v=111">
+</head>
+<body>
+
+<div class="sidebar">
+  <div class="logo"><img src="/logo.svg" alt=""><span>Pomelo文创</span></div>
+
+  <div class="nav-scroll">
+    <div class="nav-group-label">创作</div>
+    <div class="nav-item desktop-only" data-page="chat" onclick="showPage('chat', event)"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span>AI 对话</div>
+    <div class="nav-item desktop-only" data-page="projects" onclick="showPage('projects', event)"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg></span>我的项目</div>
+    <div class="nav-item" data-page="console" onclick="showPage('console', event)"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg></span>写作控制台</div>
+    <div class="nav-item" data-page="optimize" onclick="showPage('optimize', event)"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></span>优化控制台</div>
+    <div class="nav-item" data-page="read" onclick="showPage('read', event)"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg></span>书架</div>
+
+    <div class="nav-group-label">故事资料</div>
+    <div class="nav-item" data-page="characters" onclick="showPage('characters', event)"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>人物</div>
+    <div class="nav-item" data-page="foreshadows" onclick="showPage('foreshadows', event)"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg></span>伏笔</div>
+    <div class="nav-item" data-page="timeline" onclick="showPage('timeline', event)"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></span>时间线</div>
+    <div class="nav-item" data-page="romance" onclick="showPage('romance', event)"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg></span>感情线</div>
+    <div class="nav-item" data-page="protagonist" onclick="showPage('protagonist', event)"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span>主观视角</div>
+    <div class="nav-item" data-page="outline" onclick="showPage('outline', event)"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg></span>大纲</div>
+    <div class="nav-item" data-page="worldview" onclick="showPage('worldview', event)"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg></span>世界观</div>
+
+    <div class="nav-group-label">设置</div>
+    <div class="nav-item" data-page="keys" onclick="showPage('keys', event)"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 2l-2 2m-7 7l5-5a4.95 4.95 0 0 0-7-7l-7 7a4.95 4.95 0 0 0 0 7 4.95 4.95 0 0 0 7 0l7-7"/></svg></span>密钥</div>
+    <div class="nav-item" data-page="settings" onclick="showPage('settings', event)"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span>设置</div>
+  </div>
+
+  <div class="sidebar-foot">
+    <div class="sf-label">当前小说</div>
+    <div class="sf-name" id="projectNameSidebar">未选择</div>
+  </div>
+</div>
+
+<!-- 手机顶部品牌栏 -->
+<div class="mobile-brand">
+  <button class="menu-btn" onclick="toggleSidebar()">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+  </button>
+  <img src="/logo.svg" alt="logo">
+  <span>Pomelo文创</span>
+  <span id="projectNameTopbar" style="margin-left:auto;font-size:12px;color:var(--accent);font-weight:bold;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
+</div>
+<div class="overlay" id="overlay" onclick="toggleSidebar()"></div>
+
+<div class="main">
+  <div class="content">
+
+    <!-- 项目列表 -->
+    <!-- AI对话 -->
+    <div class="page active" id="page-chat">
+      <div class="chat-scene" aria-hidden="true">
+        <span class="chat-grid"></span>
+        <span class="chat-beam"></span>
+        <span class="chat-orb orb-a"></span>
+        <span class="chat-orb orb-b"></span>
+        <span class="chat-orb orb-c"></span>
+        <span class="chat-stars"></span>
+      </div>
+      <div id="chatBox">
+        <div class="chat-empty">
+          <div class="hero-orb">
+            <span class="hero-halo halo-a"></span>
+            <span class="hero-halo halo-b"></span>
+            <span class="hero-ring"></span>
+            <img class="hero-logo" src="/logo.svg" alt="Pomelo文创">
+            <span class="hero-spark spark-a"></span>
+            <span class="hero-spark spark-b"></span>
+            <span class="hero-spark spark-c"></span>
+          </div>
+          <div class="hero-kicker"><span class="hero-dot"></span>AI 长篇小说创作工作台</div>
+          <h2 class="hero-title">把一句灵感，<span class="hero-gradient">写成一本好书</span></h2>
+          <p class="hero-sub">世界观 · 人物关系 · 伏笔回收 · 感情线 · 章节生成<br>一句一句，陪你落笔成章</p>
+          <div class="hero-chips">
+            <button class="hero-chip" onclick="fillChat('帮我写本重生打铁的书，10章')"><span class="chip-ico">✦</span><span>重生年代文 · 10 章</span></button>
+            <button class="hero-chip" onclick="fillChat('给这本书加一个反转伏笔，让第3章埋下的线索在第8章回收')"><span class="chip-ico">✧</span><span>埋一个反转伏笔</span></button>
+            <button class="hero-chip" onclick="fillChat('帮我梳理一下主角的人物小传和成长弧线')"><span class="chip-ico">✺</span><span>梳理主角人物小传</span></button>
+          </div>
+          <div class="hero-hint"><span class="hero-key">Enter</span> 发送想法，或点击上方灵感直接填入</div>
+        </div>
+      </div>
+      <div class="chat-dock" style="position:fixed;bottom:70px;left:0;right:0;padding:12px;z-index:150">
+        <div class="chat-dock-inner" style="display:flex;gap:8px;max-width:640px;margin:0 auto;align-items:center">
+          <button class="chat-tool-btn" onclick="toggleProjectDropdown()" aria-label="选择项目"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg></button>
+          <div id="projectDropdown" style="display:none;position:fixed;bottom:130px;left:12px;background:var(--card);border:1px solid var(--border);border-radius:12px;padding:8px;max-width:200px;z-index:300;box-shadow:0 4px 20px rgba(0,0,0,0.4)"></div>
+          <div class="chat-input-wrap">
+            <input id="chatInput" autocomplete="off" placeholder="输入你的想法..." onkeydown="if(event.key==='Enter')sendChat()">
+          </div>
+          <button class="btn btn-primary chat-send-btn" onclick="sendChat()" aria-label="发送"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+        </div>
+      </div>
+    </div>
+
+    <div class="page" id="page-projects">
+      <div class="card">
+        <div class="card-title">新建项目</div>
+        <input id="newName" placeholder="项目名，中文英文都行（例：重返一九七七）">
+        <button class="btn btn-primary" style="margin-top:12px" onclick="createProject()">创建</button>
+      </div>
+      <div class="card">
+        <div class="card-title">我的项目</div>
+        <div id="projectList">加载中...</div>
+      </div>
+    </div>
+
+    <!-- 第二步：设定 -->
+    <div class="page" id="page-setup">
+      <div class="setup-bar">
+        <button class="btn btn-ghost" onclick="showPage('projects')">返回</button>
+        <button class="btn btn-ghost" onclick="saveSettings()">保存设定</button>
+        <button class="btn btn-primary" onclick="startGen()">开始生成</button>
+      </div>
+      <div class="card">
+        <div class="card-title" id="setupTitle">项目设定</div>
+        <div id="bookMetaHint" style="font-size:13px;color:var(--text2);margin:-6px 0 12px">…</div>
+        <div style="display:flex;gap:8px;margin-bottom:16px">
+          <button class="btn btn-primary" onclick="startGen()">开始生成</button>
+          <button class="btn btn-ghost" onclick="showPage('projects')">返回</button>
+        </div>
+        <div class="card-title">AI 一键生成大纲</div>
+        <input id="topic" placeholder="一句话说清：谁、在什么年代、靠什么翻身（例：重生1977年，我在公社当会计，靠信息差倒腾物资）">
+        <button class="btn btn-ai" style="margin-top:12px" onclick="genOutline()">AI 生成大纲</button>
+        <label style="margin-top:16px;display:block">题材</label>
+        <select id="sGenre" style="width:100%;padding:10px;background:var(--bg);border:1px solid var(--border);border-radius:8px;color:var(--text)">
+        </select>
+        <div style="display:flex;gap:6px;align-items:center;margin-top:16px">
+          <label style="white-space:nowrap">总章数</label>
+          <input id="sTotalChapters" type="number" value="100" min="1" max="5000" style="width:100px">
+          <span class="hint" style="font-size:12px">填一个数，写到第几章就收尾</span>
+        </div>
+        <div style="display:flex;gap:6px;align-items:center;margin-top:6px">
+          <label style="white-space:nowrap">每章字数</label>
+          <input id="sWords" type="number" value="2000" min="500" max="8000" style="width:100px">
+          <span class="hint" style="font-size:12px">填一个数，每章按这个字数写</span>
+        </div>
+        <label>必须包含（关键词，用逗号分隔）</label><input id="sMustInclude" placeholder="例：粮票,算盘,供销社,二八大杠">
+        <label>时代 / 年份</label>
+        <div style="display:flex;gap:6px">
+          <input id="sEra" placeholder="例：1977年，改革开放前夜" style="flex:2">
+          <input id="sEraYear" type="number" placeholder="例：1977" style="flex:1">
+        </div>
+        <label>时代技术上限</label><input id="sTechLevel" placeholder="例：无电子设备，通信靠信件电报，算账靠算盘">
+        <label>文风锚点（怎么写，一行一条）</label><textarea id="sStyleAnchors" rows="3" placeholder="例：用物证代替抒情&#10;对话不超过三句就插入动作&#10;每段至少一个具体数字或价钱"></textarea>
+        <label>绝对不写（一行一条）</label><textarea id="sTaboos" rows="3" placeholder="例：不写系统面板&#10;不写现代科技名词&#10;不让主角靠巧合翻盘"></textarea>
+        <label>禁止出现（词汇，用逗号分隔；AI 会按时代自动补齐）</label><input id="sForbiddenWords" placeholder="例：手机,芯片,U盘,数据模型,防火墙">
+        <label>书名</label><input id="sTitle" placeholder="例：重返一九七七">
+        <label>卖点标签（番茄简介开头用）</label><input id="sTags" placeholder="例：重生+年代+打脸+闷声发财">
+        <label>简介文案（200字内，吸引读者点开）</label><textarea id="sIntro" rows="3" placeholder="例：重活一世，他不再当那个被扣上“投机倒把”帽子的会计，而是把账本变成了自己的刀。"></textarea>
+        <label>文风</label>
+        <select id="sStyleSelect" onchange="onStyleChange()">
+          <option value="自动">自动（AI自动判断）</option>
+          <option value="番茄爽文">番茄爽文（节奏快、爽点密、打脸升级）</option>
+          <option value="起点文">起点文（文笔好、深度、人物塑造）</option>
+          <option value="严肃文学">严肃文学（文笔好、深度、人性探讨）</option>
+          <option value="轻松搞笑">轻松搞笑（幽默、吐槽、轻松）</option>
+          <option value="悬疑惊悚">悬疑惊悚（紧张、悬念、反转）</option>
+          <option value="热血战斗">热血战斗（动作、热血、升级）</option>
+          <option value="古风古典">古风古典（文言文、诗词、古典）</option>
+          <option value="现代都市">现代都市（现代、接地气、职场）</option>
+          <option value="冷峻简洁">冷峻简洁（句子短、用词狠、节奏快）</option>
+          <option value="自定义">自定义（自己输入）</option>
+        </select>
+        <input id="sStyle" placeholder="选择上面的风格，或自己输入" style="margin-top:8px;display:none">
+        <label>主角名</label><input id="sName" placeholder="例：林远">
+        <label>主角境界</label><input id="sRealm" placeholder="例：公社记工分会计">
+        <label>主角性格</label><input id="sPersonality" placeholder="例：冷静缜密，认数字不认人">
+        <label>人设标签（越极端越好）</label><input id="sTag" placeholder="例：一分钱都要算到小数点后两位">
+        <label>短期目标（前3章）</label><input id="sShortGoal" placeholder="例：三个月内攒下一笔干净身家">
+        <label>情绪锚点（这本书爽在哪）</label><input id="sEmotionHook" placeholder="例：用后世的眼光，提前十年布局">
+        <label>金手指</label><textarea id="sGold" rows="2" placeholder="例：重生记忆，记得未来三十年的物价和政策走向"></textarea>
+        <label>力量体系</label><textarea id="sPower" rows="2" placeholder="例：无超能力，靠信息差、算术和人脉"></textarea>
+        <label>主要反派</label><input id="sVillain" placeholder="例：公社副主任赵德彪">
+        <label>世界观</label><textarea id="sWorld" rows="3" placeholder="例：1977年深秋，南方某县红星公社。物质匮乏，一切交易靠票证和现金，恢复高考的消息还没正式下来。"></textarea>
+        <label>总大纲</label><textarea id="sOutline" rows="4" placeholder="例：第一卷 破局：从被诬陷的会计，到公社里没人敢惹的能人&#10;第二卷 起势：赶在政策前头，把供销社的路子走通&#10;第三卷 立身：县城第一家私营门市开张"></textarea>
+        <label>分卷大纲</label>
+        <textarea id="sVolumeOutline" rows="4" placeholder="例：第1卷 破局（第1-30章）：从被诬陷的会计，到公社里没人敢惹的能人&#10;第2卷 起势（第31-60章）：赶在政策前头，把供销社的路子走通&#10;第3卷 立身（第61-100章）：县城第一家私营门市开张"></textarea>
+        <label>每章大纲（已写章节锁定，未写可编辑）</label>
+        <textarea id="sChapterOutline" rows="6" placeholder="第1章：秋收结算，赵德彪把“投机倒把”的帽子扣到林远头上&#10;第2章：林远翻出补种玉米的成本账，当众把差价算给全公社听&#10;第3章：供销社来人，林远用一张化肥票换到了第一笔本钱"></textarea>
+        <label>剧情大框架</label><textarea id="sPhases" rows="4" placeholder="例：1-25章 主角登场，被诬陷后靠账目翻盘&#10;26-50章 反派加码，主角借政策东风起势&#10;51-75章 同行围堵，主角用信息差反杀&#10;76-100章 政策落地，主角从公社走到县城"></textarea>
+        <button class="btn btn-primary" style="margin-top:16px" onclick="saveSettings()">保存设定</button>
+      </div>
+    </div>
+
+    <!-- 总览 -->
+    <div class="page" id="page-overview">
+      <div class="stats">
+        <div class="stat"><div class="num" id="ovCur">0</div><div class="label">已写章节</div></div>
+        <div class="stat"><div class="num" id="ovTotal">0</div><div class="label">总章节</div></div>
+        <div class="stat"><div class="num" id="ovStatus">-</div><div class="label">状态</div></div>
+        <div class="stat"><div class="num" id="ovFs">0</div><div class="label">未回收伏笔</div></div>
+      </div>
+      <div class="card">
+        <div class="progress"><div class="progress-bar" id="ovBar" style="width:0%"></div></div>
+        <div style="text-align:center;font-size:12px;color:var(--text-dim)" id="ovPct">0%</div>
+        <div style="display:flex;gap:8px;justify-content:center;margin-top:12px;align-items:center">
+          <input type="number" id="startChapter" placeholder="从第N章" style="width:80px;padding:6px;border-radius:8px;border:1px solid var(--border);background:var(--card);color:var(--text);font-size:13px">
+          <button class="btn btn-primary" onclick="startGen()">开始/继续生成</button>
+          <button class="btn btn-danger" onclick="stopGen()">停止</button>
+          <button class="btn btn-ghost" onclick="exportTxt()">导出 TXT</button>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-title">最近章节</div>
+        <div id="recentChapters">加载中...</div>
+      </div>
+      <div class="card">
+        <div class="card-title">情绪曲线（H = 高潮章）</div>
+        <canvas id="emotionChart" width="800" height="200" style="width:100%;background:#0a0a14;border-radius:8px"></canvas>
+      </div>
+      <div class="card">
+        <div class="card-title">字数趋势</div>
+        <canvas id="wordChart" width="800" height="150" style="width:100%;background:#0a0a14;border-radius:8px"></canvas>
+      </div>
+      <div class="card">
+        <div class="card-title">人物</div>
+        <div id="ovChars">加载中...</div>
+      </div>
+      <div class="card">
+        <div class="card-title">伏笔</div>
+        <div id="ovHooks">加载中...</div>
+      </div>
+      <div class="card">
+        <div class="card-title">码字日历</div>
+        <div id="writingCalendar" style="font-size:13px">加载中...</div>
+      </div>
+    </div>
+
+    <!-- 时间线 -->
+    <div class="page" id="page-timeline">
+      <div class="card">
+        <div class="card-title">剧情时间线</div>
+        <div style="margin-bottom:8px;font-size:11px;color:#888">
+          <span style="color:#ff6b6b">●</span> 战斗 &nbsp;&nbsp;
+          <span style="color:#ffd93d">●</span> 发现 &nbsp;&nbsp;
+          <span style="color:#b5d96a">●</span> 普通（主线） &nbsp;&nbsp;
+          <span style="color:#4a9eff">●</span> 伏笔
+        </div>
+        <div style="overflow-x:auto;position:relative;border-radius:8px">
+          <canvas id="timelineCanvas" width="5000" height="300" style="background:#0a0a14;cursor:pointer;touch-action:none"></canvas>
+          <button onclick="toggleTimelineFullscreen()" style="position:absolute;top:6px;right:6px;width:28px;height:28px;border-radius:50%;background:transparent;border:none;padding:0;display:flex;align-items:center;justify-content:center;cursor:pointer;z-index:10;aspect-ratio:1">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/><path d="M11 8v6"/><path d="M8 11h6"/></svg>
+          </button>
+        </div>
+        <div id="timelineDetail" style="margin-top:16px;padding:12px;background:#0f1a0f;border-radius:8px;min-height:100px;color:var(--text-dim);font-size:13px;line-height:1.6">
+          点击时间线上的小圆球查看详情
+        </div>
+      </div>
+    </div>
+
+    <!-- 感情线 -->
+    <div class="page" id="page-romance">
+      <div class="card">
+        <div class="card-title">感情线</div>
+        <div style="margin-bottom:12px;font-size:12px;color:var(--text-dim)">
+          主角和其他角色的感情发展关系图
+        </div>
+        <div style="position:relative">
+          <canvas id="romanceCanvas" width="600" height="400" style="background:#0a0a14;border-radius:8px;width:100%;touch-action:none;"></canvas>
+          <button onclick="toggleRomanceFullscreen()" style="position:absolute;top:6px;right:6px;width:28px;height:28px;border-radius:50%;background:transparent;border:none;padding:0;display:flex;align-items:center;justify-content:center;cursor:pointer;z-index:10;aspect-ratio:1">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/><path d="M11 8v6"/><path d="M8 11h6"/></svg>
+          </button>
+        </div>
+        <div id="romanceDetail" style="margin-top:16px;padding:12px;background:var(--bg);border-radius:8px;min-height:100px;color:var(--text-dim);font-size:13px;line-height:1.6">
+          点击关系图上的节点查看详情
+        </div>
+      </div>
+      <div class="card" style="margin-top:16px">
+        <div class="card-title">感情变化历史</div>
+        <div style="font-size:12px;color:var(--text-dim);margin-bottom:12px">
+          好感度是怎么一步步变化的
+        </div>
+        <div id="romanceHistory" style="display:flex;flex-direction:column;gap:8px">
+          <div style="color:var(--text-dim);text-align:center;padding:20px">
+            还没有感情变化记录
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 主角视角 -->
+    <div class="page" id="page-protagonist">
+      <div class="card">
+        <div class="card-title">主观视角</div>
+        <div style="font-size:12px;color:var(--text-dim);margin-bottom:12px">
+          主角在每一章的所见、所闻、所思、所想
+        </div>
+        <div style="position:relative">
+          <canvas id="protagonistCanvas" width="800" height="300" style="background:#0a0a14;border-radius:8px;width:100%;touch-action:none;"></canvas>
+        </div>
+        <div id="protagonistDetailCard" style="margin-top:12px;padding:12px;background:var(--bg);border-radius:8px;display:none">
+          <div id="protagonistDetailContent"></div>
+        </div>
+      </div>
+      <div class="card" style="margin-top:16px">
+        <div class="card-title">详细记录</div>
+        <div id="protagonistViewList" style="display:flex;flex-direction:column;gap:12px">
+          <div style="text-align:center;padding:40px;color:var(--text-dim);font-size:13px">加载中...</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 大纲 -->
+    <div class="page" id="page-outline">
+      <div class="card">
+        <div class="card-title">全书大纲可视化</div>
+        <div style="position:relative">
+          <canvas id="outlineCanvas" width="800" height="500" style="background:#0a0a14;border-radius:8px;width:100%;touch-action:none;"></canvas>
+          <button onclick="toggleOutlineFullscreen()" style="position:absolute;top:6px;right:6px;width:28px;height:28px;border-radius:50%;background:transparent;border:none;padding:0;display:flex;align-items:center;justify-content:center;cursor:pointer;z-index:10;aspect-ratio:1">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/><path d="M11 8v6"/><path d="M8 11h6"/></svg>
+          </button>
+        </div>
+        <div id="outlineDetailCard" style="margin-top:12px;padding:12px;background:var(--bg);border-radius:8px;display:none">
+          <div id="outlineDetailContent"></div>
+        </div>
+      </div>
+      <div class="card" style="margin-top:16px">
+        <div class="card-title">全书大纲</div>
+        <div id="outlineContent" style="font-size:13px;line-height:1.6">加载中...</div>
+      </div>
+      <div class="card" style="margin-top:16px">
+        <div class="card-title">每章大纲（已写章节锁定，未写可编辑）</div>
+        <div id="chapterOutlineContent" style="font-size:13px;line-height:1.6">加载中...</div>
+        <div style="margin-top:12px;display:flex;gap:8px">
+          <button class="btn btn-primary" onclick="editChapterOutline()">编辑每章大纲</button>
+          <button class="btn btn-ghost" onclick="loadChapterOutline()">刷新</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 世界观 -->
+    <div class="page" id="page-worldview">
+      <div class="card">
+        <div class="card-title">世界观设定</div>
+        <div style="display:flex;gap:8px;margin-bottom:16px">
+          <button class="btn btn-primary" onclick="genWorldMap()">生成世界地图</button>
+          <button class="btn btn-ghost" onclick="loadWorldview()">刷新</button>
+        </div>
+        <div id="worldMapContainer" style="margin-bottom:20px;display:none;position:relative">
+          <canvas id="worldMapCanvas" width="1600" height="800" style="width:100%;background:#0a0a14;border-radius:12px;touch-action:none"></canvas>
+          <button onclick="toggleMapFullscreen()" style="position:absolute;top:6px;right:6px;width:28px;height:28px;border-radius:50%;background:transparent;border:none;padding:0;display:flex;align-items:center;justify-content:center;cursor:pointer;z-index:10;aspect-ratio:1">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/><path d="M11 8v6"/><path d="M8 11h6"/></svg>
+          </button>
+          <div id="mapZoomHint" style="display:none;position:absolute;bottom:8px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,0.7);color:var(--text);font-size:11px;padding:4px 12px;border-radius:10px">双指捏合缩放 · 单指拖拽平移</div>
+          <div id="worldMapLegend" style="display:flex;gap:12px;flex-wrap:wrap;margin-top:10px;font-size:11px"></div>
+        </div>
+        <!-- 地图全屏遮罩 -->
+        <div id="mapFullscreen" style="display:none;position:fixed;top:0;left:0;width:100vw;height:100vh;background:rgba(0,0,0,0.95);z-index:100;flex-direction:column">
+          <div style="display:flex;justify-content:space-between;align-items:center;padding:12px 16px">
+            <div style="color:var(--text);font-size:14px;font-weight:600">世界地图</div>
+            <button onclick="toggleMapFullscreen()" style="width:32px;height:32px;border-radius:50%;background:transparent;border:none;color:var(--text);cursor:pointer">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+            </button>
+          </div>
+          <canvas id="mapFullscreenCanvas" width="1600" height="900" style="width:100%;aspect-ratio:16/9;background:#0a0a14;touch-action:none;align-self:center"></canvas>
+        </div>
+        <div id="worldviewContent" style="font-size:13px;line-height:1.6">加载中...</div>
+      </div>
+      <div class="card" style="margin-top:16px">
+        <div class="card-title">力量体系等级图</div>
+        <div style="font-size:12px;color:var(--text-dim);margin-bottom:12px">
+          境界等级一览
+        </div>
+        <div style="position:relative">
+          <canvas id="powerSystemCanvas" width="800" height="400" style="background:#0a0a14;border-radius:8px;width:100%;touch-action:none;"></canvas>
+          <button onclick="togglePowerSystemFullscreen()" style="position:absolute;top:6px;right:6px;width:28px;height:28px;border-radius:50%;background:transparent;border:none;padding:0;display:flex;align-items:center;justify-content:center;cursor:pointer;z-index:10;aspect-ratio:1">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/><path d="M11 8v6"/><path d="M8 11h6"/></svg>
+          </button>
+        </div>
+        <div id="powerDetailCard" style="margin-top:12px;padding:12px;background:var(--bg);border-radius:8px;display:none">
+          <div id="powerDetailContent"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 控制台 -->
+    <div class="page" id="page-console">
+      <div class="card">
+        <div class="card-title">进度</div>
+        <div id="progressText" style="font-size:14px;margin-bottom:8px">未开始</div>
+        <div style="height:8px;background:var(--border);border-radius:4px;overflow:hidden">
+          <div id="progressBar" style="height:100%;background:var(--accent);width:0%;transition:width 0.5s"></div>
+        </div>
+        <div id="wordCount" style="font-size:12px;color:var(--text2);margin-top:8px"></div>
+        <div id="speedInfo" style="font-size:12px;color:var(--text2);margin-top:4px"></div>
+        <div id="etaInfo" style="font-size:12px;color:var(--text2);margin-top:4px"></div>
+      </div>
+      <div class="card">
+        <div class="card-title">LLM 状态</div>
+        <div id="llmStatus" style="font-size:13px"></div>
+      </div>
+      <div class="card">
+        <div class="card-title">实时日志</div>
+        <div id="statusIcon" style="margin-bottom:8px"></div>
+        <div class="log-box" id="logBox">等待开始...</div>
+      </div>
+      <div class="card" style="margin-top:16px">
+        <div class="card-title">情绪曲线图</div>
+        <div style="font-size:12px;color:var(--text-dim);margin-bottom:12px">
+          每章的情绪起伏，帮你把控节奏
+        </div>
+        <div style="position:relative">
+          <canvas id="emotionChartCanvas" width="800" height="300" style="background:#0a0a14;border-radius:8px;width:100%;touch-action:none;"></canvas>
+          <button onclick="toggleEmotionChartFullscreen()" style="position:absolute;top:6px;right:6px;width:28px;height:28px;border-radius:50%;background:transparent;border:none;padding:0;display:flex;align-items:center;justify-content:center;cursor:pointer;z-index:10;aspect-ratio:1">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/><path d="M11 8v6"/><path d="M8 11h6"/></svg>
+          </button>
+        </div>
+        <div id="emotionDetailCard" style="margin-top:12px;padding:12px;background:var(--bg);border-radius:8px;display:none">
+          <div id="emotionDetailContent"></div>
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <button class="btn btn-primary" onclick="startGen()">开始/继续</button>
+        <button class="btn btn-danger" onclick="stopGen()">暂停</button>
+        <select id="rewriteChapterSelect" data-placeholder="选择从哪一章开始重写" style="flex:1;min-width:200px;padding:10px;background:var(--bg);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:14px">
+          <option value=""></option>
+        </select>
+        <button class="btn btn-ghost" onclick="rewriteSelectedChapter()">重写</button>
+      </div>
+    </div>
+
+    <!-- 阅读 -->
+    <div class="page" id="page-read">
+      <div class="reader-shell" id="readerShell" data-view="shelf">
+
+        <aside class="reader-toc" id="readerToc">
+          <div class="toc-head">
+            <button class="toc-icon" onclick="readerBack()" aria-label="返回">←</button>
+            <div class="toc-titling">
+              <div class="toc-book" id="tocBook">书架</div>
+              <div class="toc-sub" id="tocSub"></div>
+            </div>
+            <button class="toc-icon" onclick="readerToggleToc()" aria-label="收起目录">✕</button>
+          </div>
+          <div class="toc-filter"><input id="tocSearch" placeholder="搜标题 / 输章号跳转" oninput="filterToc(this.value)" onkeydown="if(event.key==='Enter'){const v=this.value.trim();if(/^\d+$/.test(v))loadChapter(Number(v))}"></div>
+          <div class="toc-list" id="readList">加载中…</div>
+        </aside>
+
+        <section class="reader-main" id="chapterCard" data-mode="dark">
+          <div class="reader-progress"><i id="readProgress"></i></div>
+
+          <header class="reader-top" id="readerTop">
+            <button class="rbtn" onclick="readerToggleToc()">目录</button>
+            <div class="reader-titles">
+              <div class="reader-title" id="chTitle">选择一章</div>
+              <div class="reader-sub" id="chSub"></div>
+            </div>
+            <div class="reader-acts">
+              <button class="rbtn" onclick="toggleReadSettings()">Aa</button>
+              <button class="rbtn" onclick="toggleReadMore()">⋯</button>
+            </div>
+          </header>
+
+          <div class="reader-scroll" id="readerScroll">
+            <div id="chContent" class="reading-body"></div>
+            <textarea id="chEditArea" spellcheck="false" placeholder="在这里改这一章…"></textarea>
+            <div id="editActions" class="edit-actions">
+              <button class="btn btn-ghost" onclick="toggleEdit()">取消</button>
+              <button class="btn btn-primary" onclick="saveChapterEdit()">保存修改</button>
+            </div>
+
+            <div class="reader-end" id="readerEnd">
+              <div class="reader-end-tip">本章读完</div>
+              <button class="btn btn-primary btn-block" onclick="readerStep(1)">继续读下一章</button>
+            </div>
+
+            <div class="reader-tools">
+              <div class="card-title">让 AI 改这一章</div>
+              <div id="chatEditBox" class="chat-edit-list">
+                <div class="chat-edit-tip">说想怎么改：把这段写得更狠 / 删掉解释 / 对话更自然</div>
+              </div>
+              <div class="chat-edit-input">
+                <input id="chatEditInput" placeholder="说说你的要求…" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();runChatEdit()}">
+                <button class="btn btn-primary" id="chatEditSend" onclick="runChatEdit()">发送</button>
+                <button class="btn btn-ghost chat-clear" onclick="clearChat()" aria-label="清空">×</button>
+              </div>
+            </div>
+          </div>
+
+          <footer class="reader-bottom" id="readerBottom">
+            <button class="rnav" id="prevCh" onclick="readerStep(-1)">上一章</button>
+            <button class="rnav rnav-mid" onclick="readerToggleToc()">目录</button>
+            <button class="rnav" id="nextCh" onclick="readerStep(1)">下一章</button>
+          </footer>
+
+          <div class="read-sheet" id="readSettings">
+            <div class="sheet-grab"></div>
+            <div class="sheet-row">
+              <span class="sheet-label">字号</span>
+              <button class="sheet-btn" onclick="changeFontSize(-1)">A−</button>
+              <span class="sheet-val" id="fontSizeLabel">17</span>
+              <button class="sheet-btn" onclick="changeFontSize(1)">A＋</button>
+            </div>
+            <div class="sheet-row">
+              <span class="sheet-label">行距</span>
+              <button class="sheet-btn" data-lh="1.7" onclick="setLineHeight(1.7)">紧凑</button>
+              <button class="sheet-btn" data-lh="1.95" onclick="setLineHeight(1.95)">标准</button>
+              <button class="sheet-btn" data-lh="2.2" onclick="setLineHeight(2.2)">宽松</button>
+            </div>
+            <div class="sheet-row">
+              <span class="sheet-label">主题</span>
+              <button class="sheet-btn" data-read-mode="light" onclick="setReadMode('light')">日间</button>
+              <button class="sheet-btn" data-read-mode="sepia" onclick="setReadMode('sepia')">护眼</button>
+              <button class="sheet-btn" data-read-mode="dark" onclick="setReadMode('dark')">夜间</button>
+            </div>
+          </div>
+
+          <div class="read-sheet" id="readMore">
+            <div class="sheet-grab"></div>
+            <button class="sheet-item" onclick="toggleEdit();toggleReadMore()">编辑本章</button>
+            <button class="sheet-item" onclick="exportCurrentChapter()">导出本章 TXT</button>
+            <button class="sheet-item" onclick="exportAll()">导出整本 TXT</button>
+            <button class="sheet-item" onclick="exportEPUB()">导出 EPUB</button>
+            <button class="sheet-item" onclick="exportPDF()">导出 PDF</button>
+          </div>
+        </section>
+
+      </div>
+    </div>
+    <!-- 人物 -->
+    <div class="page" id="page-characters">
+      <div class="card">
+        <div class="card-title">人物关系图谱</div>
+        <div style="position:relative">
+          <canvas id="charRelationCanvas" width="800" height="500" style="background:#0a0a14;border-radius:8px;width:100%;touch-action:none;"></canvas>
+          <div id="charDetailCard" style="margin-top:12px;padding:12px;background:var(--bg);border-radius:8px;display:none">
+            <div id="charDetailContent"></div>
+          </div>
+          <button onclick="toggleCharGraphFullscreen()" style="position:absolute;top:6px;right:6px;width:28px;height:28px;border-radius:50%;background:transparent;border:none;padding:0;display:flex;align-items:center;justify-content:center;cursor:pointer;z-index:10;aspect-ratio:1">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/><path d="M11 8v6"/><path d="M8 11h6"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="card" style="margin-top:16px">
+        <div class="card-title">人物列表</div>
+        <div style="display:flex;gap:10px;margin-bottom:14px;flex-wrap:wrap">
+          <input id="charSearch" placeholder="搜索人物名..." style="flex:1;min-width:200px;padding:8px 12px;background:rgba(0,0,0,0.2);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:13px" oninput="renderCharGraph()">
+          <select id="charFilter" style="padding:8px 12px;background:rgba(0,0,0,0.2);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:13px" onchange="renderCharGraph()">
+            <option value="all">全部</option>
+            <option value="main">主角/反派</option>
+            <option value="family">家人</option>
+            <option value="warrior">武将</option>
+            <option value="sage">谋士/法师</option>
+            <option value="noble">权贵</option>
+            <option value="assassin">刺客</option>
+            <option value="merchant">商人</option>
+            <option value="healer">医生/治疗</option>
+            <option value="artisan">工匠/炼器</option>
+            <option value="creature">动物/灵兽</option>
+            <option value="plant">植物精怪</option>
+            <option value="dragon">龙族</option>
+            <option value="elemental">元素生物</option>
+            <option value="divine">神仙</option>
+            <option value="demon">鬼怪妖魔</option>
+            <option value="elf">精灵</option>
+            <option value="robot">机械/机器人</option>
+            <option value="female">女性</option>
+            <option value="mysterious">神秘/危险</option>
+            <option value="faction">势力/组织</option>
+            <option value="npc">配角</option>
+          </select>
+        </div>
+        <div id="charGraph" style="display:grid;grid-template-columns:1fr;gap:10px"></div>
+      </div>
+    </div>
+
+    <!-- 伏笔 -->
+    <div class="page" id="page-foreshadows">
+      <div class="card">
+        <div class="card-title">即将到期的伏笔</div>
+        <div style="font-size:12px;color:var(--text-dim);margin-bottom:12px">
+          这些伏笔快到期了，记得回收！
+        </div>
+        <div id="fsOverdueList">加载中...</div>
+      </div>
+      <div class="card" style="margin-top:16px">
+        <div class="card-title">伏笔追踪</div>
+        <div id="fsList">加载中...</div>
+      </div>
+    </div>
+
+    <!-- 设定 -->
+    <div class="page" id="page-settings">
+      <!-- 第一行：项目体检 + 遇到问题？ -->
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+        <div class="card">
+          <div class="card-title">项目体检</div>
+          <button class="btn btn-ghost" onclick="runDoctor()">一键体检</button>
+          <div id="doctorResult" style="margin-top:12px;font-size:13px"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">遇到问题？</div>
+          <div style="color:var(--text-dim);font-size:12px;margin-bottom:12px">页面白屏/加载不出来？</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn btn-primary" onclick="restartBackend()">重启后端</button>
+            <button class="btn btn-ghost" onclick="location.reload()">刷新页面</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 引擎开关 -->
+      <div class="card" style="margin-top:16px">
+        <div class="card-title">引擎开关</div>
+        <div class="hint">这些开关直接决定流水线怎么跑，改完下一章生效。</div>
+        <div id="toggleList" class="sw-list">加载中...</div>
+        <div class="sw-nums">
+          <label>39 维触发分<input id="tgDeepBelow" type="number" min="3" max="9" step="0.5" onchange="saveToggleNum('deep_audit_below', this.value)"></label>
+          <label>巡检间隔（章）<input id="tgPatrol" type="number" min="1" max="50" onchange="saveToggleNum('patrol_interval', this.value)"></label>
+          <label>章间等待（秒）<input id="tgDelay" type="number" min="0" max="120" onchange="saveToggleNum('inter_chapter_delay', this.value)"></label>
+        </div>
+      </div>
+
+      <!-- 模型分工已挪到「密钥」页：那边能看见每条线的型号，更好选 -->
+
+      <!-- 文风锚 -->
+      <div class="card" style="margin-top:16px">
+        <div class="card-title">文风锚</div>
+        <div class="hint">从你自己写得最好的章节里取样当范文，每个模型都必须贴着它写。换模型不换味，靠的就是这个。</div>
+        <div id="voiceStatus" class="hint" style="margin:10px 0"></div>
+        <textarea id="voiceNote" rows="3" placeholder="文风要求（一句话说清句子长短、对话口味）"></textarea>
+        <textarea id="voiceSamples" rows="7" placeholder="范文段落，用空行分隔" style="margin-top:8px"></textarea>
+        <input id="voiceBanned" placeholder="禁用词，用、分隔" style="margin-top:8px">
+        <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;align-items:center">
+          <button class="btn btn-primary" onclick="saveVoice()">保存</button>
+          <button class="btn btn-ghost" onclick="loadVoice(true)">重新取样</button>
+          <span id="voiceMsg" class="hint"></span>
+        </div>
+      </div>
+
+      <!-- 评测台 -->
+      <div class="card" style="margin-top:16px">
+        <div class="card-title">模型评测台</div>
+        <div class="hint">同一份任务书，每个模型各写一章，用同一把尺子打分。换模型之前先跑一次，别靠感觉。</div>
+        <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;align-items:center">
+          <input id="benchWords" type="number" value="1000" style="width:110px">
+          <button class="btn btn-primary" onclick="runBench()">开始评测</button>
+          <span id="benchMsg" class="hint"></span>
+        </div>
+        <div id="benchResult" style="margin-top:12px"></div>
+      </div>
+
+      <!-- 风格指纹 -->
+      <div class="card" style="margin-top:16px">
+        <div class="card-title">风格指纹</div>
+        <div class="hint">从成品统计句长、段长、对话比、口癖密度，变成写作时的硬指标。换模型也照着这套数字写——这是最抗换模型的一层。</div>
+        <div id="styleStatus" class="hint" style="margin:10px 0">加载中...</div>
+        <div id="styleMetrics" class="sw-list" style="display:none"></div>
+        <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;align-items:center">
+          <button class="btn btn-primary" onclick="buildStyle()">从成品重算</button>
+          <button class="btn btn-ghost" onclick="loadStyle()">刷新</button>
+          <span id="styleMsg" class="hint"></span>
+        </div>
+      </div>
+
+      <!-- 段落库 + 黄金集 -->
+      <div class="card" style="margin-top:16px">
+        <div class="card-title">段落库 · 黄金集</div>
+        <div class="hint">段落库把成品切成"对峙/揭示/交易/动作"等功能段，写同类场景时调 2 段参照；黄金集把几章成品冻结成考题，改完流程跑一遍，分数不掉才算改好。</div>
+        <div id="libStatus" class="hint" style="margin:10px 0">加载中...</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          <button class="btn btn-ghost" onclick="buildParalib()">重建段落库</button>
+          <button class="btn btn-ghost" onclick="buildGolden()">冻结黄金集</button>
+          <button class="btn btn-primary" onclick="runGolden()">跑黄金集</button>
+          <span id="goldenMsg" class="hint"></span>
+        </div>
+        <div id="goldenResult" style="margin-top:12px"></div>
+      </div>
+
+      <!-- 导出 -->
+      <div class="card" style="margin-top:16px">
+        <div class="card-title">导出小说</div>
+        <div style="color:var(--text-dim);font-size:12px;margin-bottom:12px">把写好的小说导出成文件</div>
+        <div style="margin-bottom:12px">
+          <select id="exportChapterSelect" style="width:100%;padding:10px;background:var(--bg);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:14px">
+            <option value="">导出整本（所有章节）</option>
+          </select>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn btn-ghost" onclick="exportTxt()">导出 TXT</button>
+          <button class="btn btn-ghost" onclick="exportEPUB()">导出 EPUB</button>
+          <button class="btn btn-ghost" onclick="exportPDF()">导出 PDF</button>
+        </div>
+      </div>
+
+      <!-- 版本历史 -->
+      <div class="card" style="margin-top:16px">
+        <div class="card-title">版本历史</div>
+        <div style="color:var(--text-dim);font-size:12px;margin-bottom:12px">手动修改记忆的历史记录，最多显示 50 条</div>
+        <div id="editHistoryList" style="font-size:13px">加载中...</div>
+      </div>
+
+      <!-- 手机访问 -->
+      <div class="card" style="margin-top:16px">
+        <div class="card-title">手机访问</div>
+        <div style="color:var(--text-dim);font-size:12px;margin-bottom:16px;text-align:center">用手机扫码，手机也能访问这个软件</div>
+        <div style="display:flex;flex-direction:column;align-items:center;gap:16px">
+          <div style="padding:12px;background:var(--accent);border-radius:16px;box-shadow:0 4px 20px rgba(139,195,74,0.3)">
+            <img id="qrImg" src="" alt="二维码" style="width:160px;height:160px;border-radius:8px;background:#fff;display:block">
+          </div>
+          <div style="font-size:13px;color:var(--text-dim);line-height:1.8;text-align:center">
+            手机和电脑连同一个 WiFi<br>
+            用手机相机扫码<br>
+            就能在手机上打开
+          </div>
+        </div>
+      </div>
+
+        <div class="tool-section">
+          <div class="card-title">对标书拆解</div>
+          <div class="hint">粘贴一段你想对标的小说开头（500-2000字），AI 拆解它的爽点节奏</div>
+          <textarea id="deconstructText" rows="5" placeholder="粘贴对标小说片段..."></textarea>
+          <button class="btn btn-ghost" style="margin-top:8px" onclick="runDeconstruct()">开始拆解</button>
+          <div id="deconstructResult" class="tool-out"></div>
+        </div>
+
+        <div class="tool-section">
+          <div class="card-title">文风学习</div>
+          <div class="hint">粘贴一段你喜欢的文字，AI 学习它的行文习惯，后续写作按这个风格走</div>
+          <textarea id="styleText2" rows="5" placeholder="粘贴喜欢的段落..."></textarea>
+          <button class="btn btn-ghost" style="margin-top:8px" onclick="runStyleExtract()">学习文风</button>
+          <div id="styleResult2" class="tool-out"></div>
+        </div>
+
+        <div class="tool-section">
+          <div class="card-title">封面生成</div>
+          <div class="hint">根据书名+题材自动生成网文封面（免费）</div>
+          <input id="coverExtra" placeholder="额外描述（可选，如：主角背影、雨天）" style="margin-bottom:8px">
+          <button class="btn btn-ghost" onclick="runCover()">生成封面</button>
+          <div id="coverResult" style="margin-top:12px"></div>
+        </div>
+
+        <div class="tool-section">
+          <div class="card-title">市场雷达</div>
+          <div class="hint">看看现在什么题材火</div>
+          <button class="btn btn-ghost" onclick="runRadar()">查看热门题材</button>
+          <div id="radarResult" style="margin-top:12px;font-size:13px"></div>
+        </div>
+
+        <div class="tool-section">
+          <div class="card-title">导入已有小说</div>
+          <div class="hint">粘贴文本或上传EPUB/TXT文件</div>
+          <textarea id="importText" rows="5" placeholder="粘贴已有小说（自动按第X章切分）..."></textarea>
+          <div style="display:flex;gap:8px;margin-top:8px;align-items:center">
+            <button class="btn btn-ghost" onclick="runImport()">导入文本</button>
+            <input type="file" id="importFile" accept=".epub,.txt" style="display:none" onchange="uploadFile()">
+            <button class="btn btn-ghost" onclick="document.getElementById('importFile').click()">上传EPUB/TXT</button>
+          </div>
+          <div id="importResult" style="margin-top:8px;font-size:13px"></div>
+        </div>
+
+        <div class="tool-section">
+          <div class="card-title">风格指纹提取</div>
+          <div class="hint">粘贴一段喜欢的小说，提取风格指纹</div>
+          <textarea id="styleText" rows="4" placeholder="粘贴参考文本..."></textarea>
+          <button class="btn btn-ghost" style="margin-top:8px" onclick="extractStyle()">提取风格</button>
+          <div id="styleResult" style="margin-top:8px;font-size:13px"></div>
+        </div>
+
+        <div class="tool-section">
+          <div class="card-title">AI 精修</div>
+          <div class="hint">对已有章节做「去 AI 味」重写：去掉套路副词和模板反应，保留剧情与人物</div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <input id="deslopCh" type="number" placeholder="章节号" style="width:110px">
+            <button class="btn btn-ghost" onclick="runDeslop()">去 AI 味重写</button>
+          </div>
+          <div id="deslopResult" class="tool-out"></div>
+        </div>
+
+        <div class="tool-section">
+          <div class="card-title">伏笔台账</div>
+          <div class="hint">每条伏笔埋在哪章、收没收、隔了多久。悬置超过 25 章、埋下就收、回收早于埋设，都会标出来</div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <button class="btn btn-ghost" onclick="loadLedger()">刷新台账</button>
+          </div>
+          <div id="ledgerOut" class="tool-out"></div>
+        </div>
+
+        <div class="tool-section">
+          <div class="card-title">故事档案</div>
+          <div class="hint">审计用来对照的设定库：人物、物品状态、地点、世界规则、时间线、伏笔。从章节抽取，越早建越准</div>
+          <div class="bible-stats" id="bibleStats"></div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px">
+            <input id="bibleCh" type="number" placeholder="章节号" style="width:110px">
+            <button class="btn btn-ghost" onclick="extractBible()">从本章抽取</button>
+            <button class="btn btn-ghost" onclick="loadBible()">刷新</button>
+          </div>
+          <div id="bibleOut" class="tool-out"></div>
+        </div>
+
+        <div class="tool-section">
+          <div class="card-title">39 维体检</div>
+          <div class="hint">9 项硬指标由程序精确计算（对话占比、AI 副词、钩子强度等），其余维度由模型判断；结果会存到章节上，可随时回看</div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <input id="auditCh" type="number" placeholder="章节号" style="width:110px">
+            <button class="btn btn-ghost" onclick="runAudit39()">开始体检</button>
+            <button class="btn btn-ghost" onclick="loadAudit39()">看上次结果</button>
+          </div>
+          <div id="auditResult" class="tool-out"></div>
+        </div>
+
+        <div class="tool-section">
+          <div class="card-title">全书深扫</div>
+          <div class="hint">跨章比对：设定被推翻、时间线倒挂、伏笔断线、角色失踪、名字写错。每条都附原文引句，引句在正文里找不到的会自动丢弃</div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <input id="sweepFrom" type="number" placeholder="起始章（可空）" style="width:120px">
+            <input id="sweepTo" type="number" placeholder="结束章（可空）" style="width:120px">
+            <button class="btn btn-ghost" onclick="runSweep()">开始深扫</button>
+            <button class="btn btn-ghost" onclick="loadSweep()">看上次结果</button>
+          </div>
+          <div id="sweepOut" class="tool-out"></div>
+        </div>
+
+        <div class="tool-section">
+          <div class="card-title">图纸体检（开写前）</div>
+          <div class="hint">书名/主角/世界观/大纲是否够开写。空心书会被拦住——不然模型只能靠题材默认值即兴，三章一个模子</div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <button class="btn btn-ghost" onclick="runBlueprint()">检查这本书的图纸</button>
+          </div>
+          <div id="bpOut" class="tool-out"></div>
+        </div>
+
+        <div class="tool-section">
+          <div class="card-title">设定体检</div>
+          <div class="hint">查设定字段互相打架：古代世界观配了都市题材、必写项撞了禁用词、字数上下限倒挂、没填主角。能推导的直接修，需要你拍板的会单独列出来</div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <button class="btn btn-ghost" onclick="runCanonCheck()">检查设定</button>
+            <button class="btn btn-ghost" onclick="repairCanon()">一键修复</button>
+          </div>
+          <div id="canonOut" class="tool-out"></div>
+        </div>
+
+        <div class="tool-section">
+          <div class="card-title">运行诊断</div>
+          <div class="hint">看"被吞掉的异常"：哪些模块在悄悄出错、错了几次。排障先看这里，比翻控制台快</div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <button class="btn btn-ghost" onclick="runDiagnostics()">查看诊断</button>
+            <span id="diagMsg" class="hint"></span>
+          </div>
+          <div id="diagOut" class="tool-out"></div>
+        </div>
+
+        <div class="tool-section">
+          <div class="card-title">成品验收（读者线）</div>
+          <div class="hint">不看设定对不对，只看读者会不会往下读：开场有没有钩子、章末想不想点下一章、AI 套话和作者腔。默认纯统计不花额度，勾"叫模型当读者"多花一次调用</div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <input id="accCh" type="number" placeholder="章节号" style="width:110px">
+            <label class="hint" style="display:flex;align-items:center;gap:4px">
+              <input id="accModel" type="checkbox"> 叫模型当读者
+            </label>
+            <button class="btn btn-ghost" onclick="runAcceptance()">开始验收</button>
+            <button class="btn btn-ghost" onclick="runAcceptanceBook()">全书体检</button>
+          </div>
+          <div id="accOut" class="tool-out"></div>
+        </div>
+
+        <div class="tool-section">
+          <div class="card-title">字数补齐</div>
+          <div class="hint">模型爱提前收尾，一章常常差两三百字。这里按设定的字数区间补：偏短就"接着往下写"（不重写全章，不动已有剧情），偏长就精简。改前自动备份到 story/backup_md/</div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <input id="lenCh" type="number" placeholder="章节号" style="width:110px">
+            <button class="btn btn-ghost" onclick="fixLength()">补到目标字数</button>
+            <span id="lenMsg" class="hint"></span>
+          </div>
+          <div id="lenOut" class="tool-out"></div>
+        </div>
+
+        <div class="tool-section">
+          <div class="card-title">句式体检</div>
+          <div class="hint">纯统计、不花额度：句长曲线（连续三句一样长会标出来）、口癖词计数、段落结构、标点密度。改稿前先看这里</div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <input id="styleCh" type="number" placeholder="章节号" style="width:110px">
+            <button class="btn btn-ghost" onclick="runStyle()">开始体检</button>
+          </div>
+          <div id="styleOut" class="tool-out"></div>
+        </div>
+
+        <div class="tool-section">
+          <div class="card-title">深度审稿</div>
+          <div class="hint">按节奏 / 爽点 / AI 味 / 人物 / 钩子五项打分，并给出可执行的修改建议</div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <input id="reviewCh" type="number" placeholder="章节号" style="width:110px">
+            <button class="btn btn-ghost" onclick="runReview()">开始审稿</button>
+          </div>
+          <div id="reviewResult" class="tool-out"></div>
+        </div>
+
+        <div class="tool-section">
+          <div class="card-title">错别字检查</div>
+          <div class="hint">检查章节里有没有错别字</div>
+          <input id="typoCh" type="number" placeholder="章节号" style="width:100px;margin-right:8px">
+          <button class="btn btn-ghost" onclick="runTypoCheck()">检查</button>
+          <div id="typoResult" class="tool-out"></div>
+        </div>
+
+        <div class="tool-section">
+          <div class="card-title">敏感词检查</div>
+          <div class="hint">检查章节里有没有敏感词，怕被平台屏蔽</div>
+          <input id="sensitiveCh" type="number" placeholder="章节号" style="width:100px;margin-right:8px">
+          <button class="btn btn-ghost" onclick="runSensitiveCheck()">检查</button>
+          <div id="sensitiveResult" class="tool-out"></div>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- 密钥 -->
+    <div class="page" id="page-keys">
+      <div class="card">
+        <div class="card-title">API 配置（主力）</div>
+        <p style="color:var(--text-dim);font-size:12px;margin-bottom:16px">
+          任何 OpenAI 兼容的 API 都能用（地址 + 模型名 + 密钥）。固定 3 条线：主力 1 条、备用 2 条，换模型只换这三样，不用改代码。
+        </p>
+        <label>API 地址（Base URL）</label>
+        <input id="kBaseUrl1" type="text" placeholder="https://api.openai.com/v1">
+        <label>模型名（Model）</label>
+        <input id="kModel1" type="text" placeholder="gpt-4o">
+        <label>API 密钥（API Key）</label>
+        <input id="kApiKey1" type="password" placeholder="sk-...">
+        <div class="slot-test"><button class="btn btn-ghost" onclick="testSlot(1,this)">试一下这条线</button><span id="tRes1" class="hint"></span></div>
+      </div>
+      <div class="card" style="margin-top:16px">
+        <div class="card-title">API 配置（备用1）</div>
+        <label>API 地址（Base URL）</label>
+        <input id="kBaseUrl2" type="text" placeholder="https://api.deepseek.com/v1">
+        <label>模型名（Model）</label>
+        <input id="kModel2" type="text" placeholder="deepseek-chat">
+        <label>API 密钥（API Key）</label>
+        <input id="kApiKey2" type="password" placeholder="sk-...">
+        <div class="slot-test"><button class="btn btn-ghost" onclick="testSlot(2,this)">试一下这条线</button><span id="tRes2" class="hint"></span></div>
+      </div>
+      <div class="card" style="margin-top:16px">
+        <div class="card-title">API 配置（备用2）</div>
+        <label>API 地址（Base URL）</label>
+        <input id="kBaseUrl3" type="text" placeholder="https://open.bigmodel.cn/api/paas/v4">
+        <label>模型名（Model）</label>
+        <input id="kModel3" type="text" placeholder="glm-4-plus">
+        <label>API 密钥（API Key）</label>
+        <input id="kApiKey3" type="password" placeholder="sk-...">
+        <div class="slot-test"><button class="btn btn-ghost" onclick="testSlot(3,this)">试一下这条线</button><span id="tRes3" class="hint"></span></div>
+      </div>
+      <!-- 模型分工：从已填好的线里挑 -->
+      <div class="card" style="margin-top:16px">
+        <div class="card-title">模型分工（哪个岗位用哪条线）</div>
+        <div class="hint">默认写正文、改稿、打分、拆大纲全部走第 1 条 Agnes；想换哪一岗直接点选，智谱等备用线也会列在这里，改完点「保存分工」下一章生效。下面每条线都能点「测脾气」。</div>
+        <div id="keyRoleRows" class="role-rows">加载中...</div>
+        <div style="display:flex;gap:8px;margin-top:12px;align-items:center">
+          <button class="btn btn-primary" onclick="saveKeyRoles()">保存分工</button>
+          <span id="keyRoleMsg" class="hint"></span>
+        </div>
+      </div>
+      <div class="card" style="margin-top:16px">
+        <div class="card-title">高级设置</div>
+        <label>最大 token 数（生成大纲用）</label>
+        <input id="kMaxTokens" type="number" placeholder="32000">
+        <p style="color:var(--text-dim);font-size:12px;margin-top:4px">默认 32000，基本等于无限，不用改</p>
+        
+        <label>温度（随机性）</label>
+        <input id="kTemperature" type="number" step="0.1" min="0" max="2" placeholder="0.8">
+        <p style="color:var(--text-dim);font-size:12px;margin-top:4px">0 是最稳定，2 是最有创意，默认 0.8</p>
+      </div>
+      <div style="margin-top:16px">
+        <button class="btn btn-primary" onclick="saveKeys()">保存配置</button>
+      </div>
+      <div class="card" style="margin-top:16px">
+        <div class="card-title">常用平台参考</div>
+        <table style="width:100%;font-size:12px;color:var(--text-dim)">
+          <tr style="border-bottom:1px solid var(--border)">
+            <td style="padding:8px 0"><b>OpenAI</b></td>
+            <td style="padding:8px 0">https://api.openai.com/v1</td>
+            <td style="padding:8px 0">gpt-4o</td>
+          </tr>
+          <tr style="border-bottom:1px solid var(--border)">
+            <td style="padding:8px 0"><b>DeepSeek</b></td>
+            <td style="padding:8px 0">https://api.deepseek.com/v1</td>
+            <td style="padding:8px 0">deepseek-chat</td>
+          </tr>
+          <tr style="border-bottom:1px solid var(--border)">
+            <td style="padding:8px 0"><b>智谱</b></td>
+            <td style="padding:8px 0">https://open.bigmodel.cn/api/paas/v4</td>
+            <td style="padding:8px 0">glm-4-plus</td>
+          </tr>
+          <tr>
+            <td style="padding:8px 0"><b>硅基流动</b></td>
+            <td style="padding:8px 0">https://api.siliconflow.cn/v1</td>
+            <td style="padding:8px 0">Qwen/Qwen2.5-72B-Instruct</td>
+          </tr>
+        </table>
+      </div>
+    </div>
+
+    <!-- 优化控制台页面 -->
+    <div class="page" id="page-optimize">
+      <div class="card">
+        <div class="card-title">修改日志</div>
+        <div class="log-box" id="optimizeLogBox">暂无修改记录</div>
+      </div>
+      <div class="card">
+        <div class="card-title">待处理修改建议</div>
+        <div id="feedbackBox" style="font-size:13px;color:var(--text-dim);max-height:300px;overflow-y:auto;overflow-x:hidden">暂无修改建议</div>
+      </div>
+      <div class="card">
+        <div class="card-title">AI诊断优化</div>
+        <div style="margin-bottom:16px">
+          <label style="display:block;font-size:14px;margin-bottom:8px">选择章节</label>
+          <select id="editChapterSelect" onchange="loadChapterForEdit()" style="width:100%;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:12px;color:var(--text);font-size:14px">
+            <option value="">请选择章节</option>
+          </select>
+        </div>
+        <div style="margin-bottom:16px">
+          <label style="display:block;font-size:14px;margin-bottom:8px">AI结果</label>
+          <textarea id="aiResultText" style="width:100%;min-height:150px;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:12px;color:var(--text);font-size:13px;line-height:1.6;resize:vertical" placeholder="AI诊断和优化的结果会显示在这里，你可以手动编辑"></textarea>
+        </div>
+        <div style="display:flex;gap:8px;margin-bottom:16px">
+          <button onclick="aiDiagnoseChapter()" style="flex:1;background:none;border:1px solid var(--border);color:var(--text);border-radius:8px;padding:12px;cursor:pointer;font-size:14px">AI诊断</button>
+          <select id="optimizeType" style="flex:1;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:12px;color:var(--text);font-size:14px">
+            <option value="structure">结构修改</option>
+            <option value="style">语气风格</option>
+            <option value="polish">句子润色</option>
+            <option value="reader">读者预测</option>
+          </select>
+          <button onclick="aiModifyChapter()" style="flex:1;background:none;border:1px solid var(--border);color:var(--text);border-radius:8px;padding:12px;cursor:pointer;font-size:14px">AI优化</button>
+        </div>
+        <button onclick="saveAiResultToFeedback()" style="width:100%;background:var(--accent);color:#000;border:none;border-radius:8px;padding:14px;cursor:pointer;font-size:14px;font-weight:bold">保存优化</button>
+      </div>
+      <div class="card">
+        <div class="card-title">章节修改</div>
+        <div style="margin-bottom:16px">
+          <label style="display:block;font-size:14px;margin-bottom:8px">原文</label>
+          <textarea id="originalChapterText" style="width:100%;min-height:200px;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:12px;color:var(--text);font-size:13px;line-height:1.6;resize:vertical" readonly></textarea>
+        </div>
+        <div style="margin-bottom:16px">
+          <label style="display:block;font-size:14px;margin-bottom:8px">修改后（可编辑）</label>
+          <textarea id="modifiedChapterText" style="width:100%;min-height:200px;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:12px;color:var(--text);font-size:13px;line-height:1.6;resize:vertical"></textarea>
+        </div>
+        <button onclick="saveModifiedChapter()" style="width:100%;background:var(--accent);color:#000;border:none;border-radius:8px;padding:14px;cursor:pointer;font-size:14px;font-weight:bold">保存章节</button>
+      </div>
+      <div class="card" style="margin-top:16px">
+        <div class="card-title">Expand 扩写</div>
+        <div style="font-size:12px;color:var(--text-dim);margin-bottom:12px">
+          把简单的场景描述自动展开成完整的散文，加感官细节、情绪描写
+        </div>
+        <div style="margin-bottom:12px">
+          <label style="display:block;font-size:14px;margin-bottom:8px">简单描述</label>
+          <textarea id="expandInput" style="width:100%;min-height:100px;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:12px;color:var(--text);font-size:13px;line-height:1.6;resize:vertical" placeholder="比如：主角走进酒馆，看到一个神秘人"></textarea>
+        </div>
+        <button onclick="expandScene(event)" style="width:100%;background:var(--accent);color:#000;border:none;border-radius:8px;padding:14px;cursor:pointer;font-size:14px;font-weight:bold">开始扩写</button>
+        <div id="expandResult" style="margin-top:12px;display:none">
+          <label style="display:block;font-size:14px;margin-bottom:8px">扩写结果</label>
+          <textarea id="expandOutput" style="width:100%;min-height:200px;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:12px;color:var(--text);font-size:13px;line-height:1.6;resize:vertical"></textarea>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script src="/app.js?v=337"></script>
+<!-- 手机底部4TAB -->
+<div class="bottom-nav">
+  <div class="bottom-nav-item" data-page="chat" onclick="showPage('chat',event)">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+    AI对话
+  </div>
+  <div class="bottom-nav-item" data-page="projects" onclick="showPage('projects',event)">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><circle cx="11" cy="11" r="2"/></svg>
+    写作
+  </div>
+  <div class="bottom-nav-item" data-page="read" onclick="showPage('read',event)">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+    书架
+  </div>
+  <div class="bottom-nav-item" data-page="settings" onclick="showPage('settings',event)">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+    工具
+  </div>
+</div>
+
+<!-- 自定义弹窗 -->
+<div id="modalOverlay" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.6);z-index:9999;align-items:center;justify-content:center">
+  <div style="background:#1a1a2e;border:1px solid var(--border);border-radius:16px;padding:24px;width:90vw;max-width:400px;box-sizing:border-box;box-shadow:0 8px 32px rgba(0,0,0,0.4)">
+    <div id="modalTitle" style="font-size:16px;font-weight:600;margin-bottom:12px"></div>
+    <div id="modalBody" style="font-size:13px;color:var(--text-dim);margin-bottom:16px;line-height:1.6"></div>
+    <input id="modalInput" type="text" style="display:none;width:100%;padding:8px 12px;margin-bottom:16px;background:rgba(0,0,0,0.2);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:13px;box-sizing:border-box">
+    <div style="display:flex;gap:10px;justify-content:flex-end">
+      <button id="modalCancel" onclick="modalCancel()" style="padding:8px 16px;background:transparent;border:1px solid var(--border);border-radius:8px;color:var(--text-dim);cursor:pointer;font-size:13px">取消</button>
+      <button id="modalOk" onclick="modalOk()" style="padding:8px 16px;background:var(--accent);border:none;border-radius:8px;color:white;cursor:pointer;font-size:13px">确定</button>
+    </div>
+  </div>
+</div>
+
+</body>
+</html>

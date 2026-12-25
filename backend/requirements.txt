@@ -1,0 +1,9 @@
+fastapi>=0.115
+uvicorn>=0.30
+pydantic>=2.8
+requests>=2.32
+python-multipart>=0.0.9
+# ---- 以下为可选依赖，不装不影响写书、TXT 与 EPUB 导出 ----
+# reportlab>=4.0          # 可选：导出 PDF 文件
+# ebooklib>=0.18          # 可选：EPUB 导入增强解析（缺省时自动用标准库解析）
+# beautifulsoup4>=4.12    # 可选：配合 ebooklib 解析 EPUB

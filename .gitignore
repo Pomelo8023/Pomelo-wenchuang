@@ -1,0 +1,53 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+
+# 本地密钥与状态（不入库）
+api_keys.json
+provider_state.json
+.env
+
+# 运行日志
+*.log
+*.err
+
+# 数据库与状态（视情况，本地书库通常保留，但 DB 可重建）
+*.db
+*.db-wal
+*.db-shm
+
+# 本地项目数据（不入库）
+projects/
+projects_trash/
+
+# 每日/分章备份（整目录都是运行产物，state/*.json 会把仓库撑爆）
+backups/
+
+# 发布打包产物（不入库）
+*.zip
+
+# 备份目录
+*_backup_*/
+_backup/
+
+# 原地改代码留下的手备份（main.py.bak_xxx、app.js.bak_xxx 等）
+*.bak
+*.bak_*
+*.bak-*
+
+# 编辑器/系统
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
+
+# PyInstaller产物
+build/
+dist/
+*.spec
+onboarded.txt
+
+# 早期临时脚本（含旧密钥，不纳入版本库）
+scripts/archive/

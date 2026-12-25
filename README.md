@@ -1,0 +1,144 @@
+<div align="center">
+  <img src="docs/banner.svg" alt="Pomelo 文创 — AI 长篇小说创作工作台" width="100%">
+</div>
+
+<p align="center">
+  <img alt="Python" src="https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white">
+  <img alt="FastAPI" src="https://img.shields.io/badge/FastAPI-0.115%2B-009688?style=flat-square&logo=fastapi&logoColor=white">
+  <img alt="SQLite" src="https://img.shields.io/badge/SQLite-WAL-003B57?style=flat-square&logo=sqlite&logoColor=white">
+  <img alt="Vanilla JS" src="https://img.shields.io/badge/Frontend-Vanilla%20JS-F7DF1E?style=flat-square&logo=javascript&logoColor=black">
+  <img alt="Tests" src="https://img.shields.io/badge/Tests-329%20passed-2e7d32?style=flat-square&logo=pytest&logoColor=white">
+  <img alt="License" src="https://img.shields.io/badge/License-MIT-3da639?style=flat-square">
+  <img alt="Platform" src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-0078D6?style=flat-square&logo=windows&logoColor=white">
+</p>
+
+<p align="center">
+  <b>AI 全自动网文生成引擎</b> · FastAPI + 原生 HTML · 开箱即用，支持电脑与同一 Wi-Fi 下的手机访问
+</p>
+
+<div align="center">
+  <img src="docs/preview.png" alt="Pomelo 文创首页预览" width="92%">
+</div>
+
+---
+
+## ✨ 这是什么
+
+**Pomelo 文创** 是一套面向长篇小说创作者的本地 AI 写作工作台：输入一句灵感，它会帮你生成大纲、世界观、细纲与章节正文，并在写作过程中持续维护人物、伏笔、时间线、感情线、主观视角与故事圣经，让几十上百章的故事尽量“接得上、立得住”。
+
+> 数据 100% 保存在你自己的电脑（SQLite + Markdown 正文文件），登录、收费、上传云端一概不需要。
+
+## 🎯 功能亮点
+
+| 模块 | 说明 |
+| --- | --- |
+| ✍️ **全自动创作流水线** | 大纲 → 细纲 → 正文 → 责编审稿 → 局部修复，多角色 Agent 协同完成 |
+| 📚 **38 个题材模板** | 年代、重生、都市、玄幻、悬疑等题材模板 + 黄金三章特化 |
+| 🧩 **故事资料自动投影** | 人物、伏笔、时间线、感情线、主观视角、大纲、世界观随正文自动同步入库 |
+| 🔒 **单一事实源 truth.json** | 伏笔 / 设定 / 人物状态以 truth 为准，带交接便条与跨章一致性护栏 |
+| 🎨 **文风与质量护栏** | 去 AI 味、去重、时代用词检查、字数区间自检、审稿评分与整章原子回滚 |
+| 💬 **AI 对话改稿** | 单章重写、流式对话式改稿，保留已有章节锁定 |
+| 📥 **导入导出** | 导入 TXT / EPUB（标准库兜底解析），导出 TXT / EPUB（PDF 需可选依赖） |
+| 📱 **多端访问** | 电脑浏览器与同一局域网手机共用一套界面，手机也能写章、看书、改稿 |
+
+## 🧠 创作引擎架构
+
+```mermaid
+flowchart LR
+    A["一句灵感"] --> B["题材模板 + 黄金三章"]
+    B --> C["大纲 / 世界观 / 细纲"]
+    C --> D["导演 Director<br/>分镜与悬念"]
+    D --> E["写手 Writer<br/>章节正文"]
+    E --> F["文风清洗与护栏<br/>去重 / 时代 / 字数 / 引号"]
+    F --> G["责编审稿 Auditor<br/>评分与局部修复"]
+    G -->|通过| H["整章原子入库"]
+    G -->|不通过| E
+    H --> I[("SQLite<br/>story.db")]
+    H --> J[("正文 Markdown")]
+    H --> K["truth.json<br/>故事圣经"]
+    I --> L["故事资料视图<br/>人物·伏笔·时间线·感情线·视角"]
+    K --> D
+    L --> C
+```
+
+## 🚀 快速开始
+
+### 方式一：双击启动（推荐）
+
+直接双击项目根目录的 **`启动服务.bat`**：
+
+- 自动挑选本机可用的 Python 环境（若都没有依赖，会自动创建 `.venv` 并执行 `pip install -r requirements.txt`）
+- 启动后端并自动打开浏览器 `http://127.0.0.1:8000`
+- 若服务已在运行，双击脚本会直接打开页面，不重复占用 8000 端口
+
+### 方式二：手动启动
+
+```bash
+cd backend
+pip install -r requirements.txt
+python main.py
+```
+
+## 📱 手机访问
+
+1. 手机与电脑连接**同一个 Wi-Fi**。
+2. 浏览器打开启动窗口里打印的局域网地址，例如 `http://192.168.1.9:8000`。
+3. Windows 防火墙需放行 8000 端口（换电脑首次启动时请点击防火墙弹窗的“允许专用网络访问”）。
+
+> ⚠️ **安全提示**：当前版本未开启登录密码（`/login` 直接跳首页）。请勿在公共或不可信的 Wi-Fi 下用 `0.0.0.0` 暴露服务；仅本机使用时可将启动脚本中的 `POMELO_HOST` 改为 `127.0.0.1`。
+
+## 🔑 配置 API 密钥
+
+推荐方式：启动后进入页面左侧 **「密钥」** 设置，填入接口地址、模型名和 API Key 保存（支持 1–3 号槽位轮换，Agnes 可配多 key）。
+
+也可在项目目录新建 `backend/api_keys.json`（参考 `backend/api_keys.example.json`），支持 `BASE_URL1` / `MODEL1` / `API_KEY1` 或 `AGNES_KEYS` 多 key 列表。
+
+> 密钥文件、`projects/` 书稿、`backups/` 备份、`*.db` 数据库均已加入 `.gitignore`，不会被提交到仓库。
+
+## 🧪 自动化测试
+
+```bash
+cd backend
+python -m pytest -q
+```
+
+当前共 **329 项** pytest 用例全部通过，覆盖章节原子入库与回滚、进度终态、人物主键与关系一致性、文风与时代护栏、HTTP 状态码规范、前端关键接线等核心链路。
+
+## 🗂 项目结构
+
+```text
+Pomelo文创/
+├── backend/
+│   ├── main.py              # FastAPI 入口与路由挂载
+│   ├── engine/              # 创作引擎（导演/写手/审稿/护栏/入库/故事圣经…）
+│   ├── routes/              # 业务路由（项目/章节/导出/密钥/设置/质量…）
+│   ├── database/            # SQLite 连接、事务、CRUD 与建表脚本
+│   ├── web/                 # 前端静态页面（原生 HTML / CSS / JS）
+│   └── tests/               # pytest 自动化测试
+├── docs/                    # 仓库展示素材（README 横幅等）
+├── scripts/                 # 历史辅助脚本
+├── 启动服务.bat              # 一键启动脚本（Windows）
+├── 使用说明.txt              # 使用说明
+└── requirements.txt
+```
+
+运行时自动生成（不提交）：
+
+- `projects/`：用户书籍数据（正文 `正文/*.md` + `story.db`）
+- `backups/`：每日首次启动自动备份（保留最近 7 天）
+- `backend/api_keys.json`：本地模型密钥
+
+## 🛠 技术栈
+
+- **后端**：FastAPI · SQLite（WAL + 章节原子事务）· Python
+- **前端**：原生 HTML / CSS / JavaScript（无构建步骤，无 npm）
+- **LLM**：默认适配 Agnes 免费模型，任何 OpenAI 兼容接口均可接入
+- **测试**：pytest（329 项）
+
+## 📄 License
+
+[MIT](./LICENSE) © 2026 Pomelo8023
+
+---
+
+<p align="center"><sub>如果这个项目对你有帮助，欢迎点一颗 ⭐ Star 支持一下</sub></p>
