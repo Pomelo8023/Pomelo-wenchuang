@@ -318,26 +318,92 @@ def check_cross_chapter(text: str, prev_text: str, canon: dict | None = None,
     return {"ok": not problems, "problems": problems, "items": items}
 
 
+def problems_from_data(data: dict, paras: list) -> list:
+    """把模型返回的 problems 条目转成带原文证据校验的硬伤列表（供合并场记复用）。"""
+    problems = []
+    if not isinstance(data, dict):
+        return problems
+    for item in (data.get("problems") or [])[:6]:
+        if not isinstance(item, dict):
+            continue
+        quote = str(item.get("quote") or "").strip()
+        actual = _locate(paras, item.get("para"), quote)
+        if not actual:
+            continue
+        issue = str(item.get("issue") or "").strip()[:90] or "与前文不一致"
+        kind = str(item.get("type") or "").strip().lower()
+        if any(k in kind for k in ("scene", "jump", "转场", "跳场")):
+            label = "硬跳场"
+        elif any(k in kind for k in ("cross", "跨章", "衔接")):
+            label = "跨章衔接矛盾"
+        else:
+            label = "时间线矛盾"
+        # 防止只有时间线证据却漏给跨章/转场：按 label 输出统一前缀，便于引擎识别与人工定位
+        txt = f"{label}（第{actual}段）『{quote[:24]}』——{issue}"
+        if txt not in problems:
+            problems.append(txt)
+    return problems[:6]
+
+
 def check_all(text: str, canon: dict | None = None, plan: dict | None = None,
               prev_text: str | None = None, prev_note: str = "") -> dict:
-    """时间线 + 转场 + 跨章衔接；全部异常默认放行，返回 {"ok","problems","detail"}。"""
-    problems = []
-    detail = {}
+    """合并版连贯性校验：时间线 + 转场 + 跨章衔接一次模型调用完成。
+
+    旧版 check_all 要分别调 check_time_consistency / check_scene_jumps（还可能对每个存疑换场
+    再问一次）/ check_cross_chapter，一章要 3–5 次请求且重复送全文。这里合并成一次 JSON 任务，
+    并保留原有的“证据句必须真的出现在正文里”校验；调用失败/无证据一律放行（宁可漏报不误杀）。
+    """
+    text = (text or "").strip()
+    if not text:
+        return {"ok": True, "problems": [], "detail": {"mode": "merged", "skipped": "empty"}}
+    paras = _paras(text)
+    if len(paras) < 2:
+        return {"ok": True, "problems": [], "detail": {"mode": "merged", "skipped": "too_short"}}
+    canon = canon or {}
+    plan = plan or {}
+    pn = str(canon.get("protagonist_name") or canon.get("protagonist") or "").strip()
+    numbered = "\n".join(f"[{i}] {p[:240]}" for i, p in enumerate(paras, 1))
+
+    prev_block = ""
+    prev_note = (prev_note or "").strip()
+    prev_text = (prev_text or "").strip()
+    if prev_note:
+        prev_block = f"""【上一章交接便条（唯一跨章核对依据，没写的事不要脑补）】
+{prev_note[:900]}
+"""
+    elif prev_text:
+        prev_paras = _paras(prev_text)
+        prev_numbered = "\n".join(f"[{max(1, len(prev_paras) - 5) + i}] {p[:220]}"
+                                  for i, p in enumerate(prev_paras[-5:]))
+        prev_block = f"""【上一章结尾（跨章核对依据）】
+{prev_numbered[:1300]}
+"""
+
+    prompt = f"""你是小说连贯性校对员（场记），只找“有原文证据的硬伤”，不评文采、不改写。
+
+【人物名单】{json.dumps(_person_list(canon, plan), ensure_ascii=False)}
+{prev_block}【本章正文（段落编号）】
+{numbered[:8000]}
+
+只检查下面三类一眼能看出的硬伤：
+1. timeline（时间线矛盾）：同一件事/同一个时间点前后说法打架；例如前面说“后天到”，后面又写成“昨晚就停在那”。
+2. scene（硬跳场）：主角在同一场景内部的移动（柜台→桌前、墙角→工具台）不算；只有跨房间/出门/换建筑/换场地却没有“走到/推门/离开/时间跳到第二天”等过渡，才算硬跳场。
+3. cross（跨章衔接矛盾，仅当提供了上一章交接便条/结尾时才查）：上一章明确在某人手里的关键物件，本章开头无交代到了别人手里或消失；上一章被拿走/丢掉的东西又凭空回到主角手里；本章开头当筹码的物件上一章没有也无可信来源；已离场的人无“折返/返回/走进”等动作又出现在场。
+
+严格要求：
+- 每条必须带 quote（8–30 字，必须逐字出现在你指的段里）；找不到原句就不要报。
+- 没有硬伤就输出空数组；宁可漏报，不要猜。
+- 只输出 JSON，不要解释：
+{{"problems":[{{"type":"timeline|scene|cross","para":1,"quote":"原文原句","issue":"一句话说明矛盾"}}]}}"""
+
     try:
-        a = check_timeline_scenes(text, canon, plan)
-        detail["timeline_scenes"] = a
-        problems.extend(a.get("problems") or [])
+        raw = chat(messages=[{"role": "user", "content": prompt}],
+                   temperature=0.1, max_tokens=900, fast=True, role="planner")
+        data = _extract_json(raw)
     except Exception:
-        pass
-    try:
-        if prev_text or prev_note:
-            b = check_cross_chapter(text, prev_text or "", canon, plan, prev_note=prev_note)
-            detail["cross_chapter"] = b
-            problems.extend(b.get("problems") or [])
-    except Exception:
-        pass
-    out = []
-    for p in problems:
-        if p not in out:
-            out.append(p)
-    return {"ok": not out, "problems": out[:6], "detail": detail}
+        return {"ok": True, "problems": [], "detail": {"mode": "merged", "error": True}}
+    if not isinstance(data, dict):
+        return {"ok": True, "problems": [], "detail": {"mode": "merged", "error": True}}
+
+    problems = problems_from_data(data, paras)
+    return {"ok": not problems, "problems": problems, "detail": {"mode": "merged", "count": len(problems)}}

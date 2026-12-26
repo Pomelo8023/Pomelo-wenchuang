@@ -23,7 +23,7 @@
 <meta name="theme-color" content="#0f0f1a">
 <title>Pomelo文创</title>
 <link rel="icon" href="/favicon.ico">
-<link rel="stylesheet" href="/style.css?v=111">
+<link rel="stylesheet" href="/style.css?v=113">
 </head>
 <body>
 
@@ -137,6 +137,22 @@
         </div>
         <div class="card-title">AI 一键生成大纲</div>
         <input id="topic" placeholder="一句话说清：谁、在什么年代、靠什么翻身（例：重生1977年，我在公社当会计，靠信息差倒腾物资）">
+        <div class="ref-box" id="refBox">
+          <div class="ref-row">
+            <button type="button" class="btn btn-ghost ref-upload-btn" id="sRefUploadBtn" onclick="document.getElementById('sRefFile').click()">上传参考小说</button>
+            <select id="sRefMode" title="参考方式" aria-label="参考方式">
+              <option value="style">只学文风·原创新书</option>
+              <option value="structure">参考节奏结构·原创新书</option>
+              <option value="setting">沿用设定人物·写新故事</option>
+              <option value="full_new">全书参考·开新书</option>
+              <option value="rewrite">改写原文</option>
+              <option value="continue">接着原文续写</option>
+            </select>
+            <button type="button" class="btn btn-ghost ref-del-btn" id="sRefDelBtn" onclick="deleteReference()" title="删除参考小说" style="display:none">删除</button>
+          </div>
+          <input type="file" id="sRefFile" accept=".txt,.md,.markdown,text/plain,text/markdown" style="display:none" onchange="uploadReference(this)">
+          <div class="ref-status" id="sRefStatus">未上传参考小说（支持 TXT / MD，最多 20MB）</div>
+        </div>
         <button class="btn btn-ai" style="margin-top:12px" onclick="genOutline()">AI 生成大纲</button>
         <label style="margin-top:16px;display:block">题材</label>
         <select id="sGenre" style="width:100%;padding:10px;background:var(--bg);border:1px solid var(--border);border-radius:8px;color:var(--text)">
@@ -458,7 +474,10 @@
           <div class="reader-progress"><i id="readProgress"></i></div>
 
           <header class="reader-top" id="readerTop">
-            <button class="rbtn" onclick="readerToggleToc()">目录</button>
+            <div class="reader-left">
+              <button class="rbtn rbtn-back" onclick="readerBackToShelf()" aria-label="返回书架" title="返回书架">←</button>
+              <button class="rbtn rbtn-toc" onclick="readerToggleToc()">目录</button>
+            </div>
             <div class="reader-titles">
               <div class="reader-title" id="chTitle">选择一章</div>
               <div class="reader-sub" id="chSub"></div>
@@ -1073,7 +1092,7 @@
   </div>
 </div>
 
-<script src="/app.js?v=337"></script>
+<script src="/app.js?v=342"></script>
 <!-- 手机底部4TAB -->
 <div class="bottom-nav">
   <div class="bottom-nav-item" data-page="chat" onclick="showPage('chat',event)">
@@ -1102,7 +1121,7 @@
     <input id="modalInput" type="text" style="display:none;width:100%;padding:8px 12px;margin-bottom:16px;background:rgba(0,0,0,0.2);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:13px;box-sizing:border-box">
     <div style="display:flex;gap:10px;justify-content:flex-end">
       <button id="modalCancel" onclick="modalCancel()" style="padding:8px 16px;background:transparent;border:1px solid var(--border);border-radius:8px;color:var(--text-dim);cursor:pointer;font-size:13px">取消</button>
-      <button id="modalOk" onclick="modalOk()" style="padding:8px 16px;background:var(--accent);border:none;border-radius:8px;color:white;cursor:pointer;font-size:13px">确定</button>
+      <button id="modalOk" onclick="modalOk()" style="padding:8px 16px;background:var(--accent);border:none;border-radius:8px;color:#0b1008;cursor:pointer;font-size:13px">确定</button>
     </div>
   </div>
 </div>

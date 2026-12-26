@@ -27,7 +27,8 @@ def _person(name) -> str:
     return s
 
 
-_PLACE_HINTS = ("柜台", "桌上", "台面", "货架", "里屋", "门口", "地上", "抽屉", "仓库", "角落", "窗台", "包里", "柜子")
+_PLACE_HINTS = ("柜台", "桌上", "桌面", "桌子", "台面", "桌角", "案板", "货架", "里屋", "门口",
+                "地上", "地面", "抽屉", "仓库", "角落", "窗台", "墙上", "包里", "柜子", "工作台")
 
 
 def _is_place(name: str) -> bool:
@@ -168,6 +169,30 @@ def validate_ledger(ledger: dict, text: str = "") -> list:
     return out[:5]
 
 
+def clean_ledger(ledger: dict, paras: list | None = None) -> dict:
+    """残片/碎片不算原物件持有（防误报：告示被撕碎后主角捡起一片）。"""
+    if not isinstance(ledger, dict):
+        return {}
+    paras = paras or []
+    out = dict(ledger)
+    try:
+        _frag = ("残片", "碎片", "半截", "一截", "撕碎")
+        _evs = []
+        for ev in (ledger.get("prop_events") or []):
+            if isinstance(ev, dict):
+                try:
+                    _pt = paras[int(ev.get("para") or 0) - 1]
+                except (TypeError, ValueError, IndexError):
+                    _pt = ""
+                if str(ev.get("action") or "").lower() in ("hold", "has", "keep", "keeps", "transfer") and any(w in _pt for w in _frag):
+                    continue
+            _evs.append(ev)
+        out["prop_events"] = _evs
+    except Exception:
+        pass
+    return out
+
+
 def check_chapter(text: str, canon: dict | None = None, plan: dict | None = None) -> dict:
     """抽取并校验一章正文的状态账本。返回 {"ok","problems","ledger"}；异常默认放行。"""
     text = (text or "").strip()
@@ -213,20 +238,6 @@ def check_chapter(text: str, canon: dict | None = None, plan: dict | None = None
     except Exception:
         return {"ok": True, "problems": [], "ledger": {}}
     # 残片/碎片不算原物件持有（防误报：告示被撕碎后主角捡起一片）
-    try:
-        _frag = ("残片", "碎片", "半截", "一截", "撕碎")
-        _evs = []
-        for ev in (ledger.get("prop_events") or []):
-            if isinstance(ev, dict):
-                try:
-                    _pt = paras[int(ev.get("para") or 0) - 1]
-                except (TypeError, ValueError, IndexError):
-                    _pt = ""
-                if str(ev.get("action") or "").lower() in ("hold", "has", "keep", "keeps", "transfer") and any(w in _pt for w in _frag):
-                    continue
-            _evs.append(ev)
-        ledger["prop_events"] = _evs
-    except Exception:
-        pass
+    ledger = clean_ledger(ledger, paras)
     problems = validate_ledger(ledger, text)
     return {"ok": not problems, "problems": problems, "ledger": ledger}

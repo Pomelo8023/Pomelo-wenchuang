@@ -137,6 +137,18 @@ CREATE TABLE IF NOT EXISTS edit_history (
     edited_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+-- 每章真实 Token 用量（来自模型 usage；网关不返回 usage 时按字数估算并记 estimated_calls）
+CREATE TABLE IF NOT EXISTS token_usage (
+    chapter INTEGER PRIMARY KEY,
+    input_tokens INTEGER DEFAULT 0,
+    output_tokens INTEGER DEFAULT 0,
+    total_tokens INTEGER DEFAULT 0,
+    calls INTEGER DEFAULT 0,
+    estimated_calls INTEGER DEFAULT 0,
+    detail_json TEXT,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
 -- 索引
 CREATE INDEX IF NOT EXISTS idx_state_changes_entity ON state_changes(entity_id);
 CREATE INDEX IF NOT EXISTS idx_state_changes_chapter ON state_changes(chapter);

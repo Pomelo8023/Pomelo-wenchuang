@@ -5,13 +5,13 @@
 一次扩写往往还是不够，所以这里做的是**循环**：
 
 1. 超了 → 精简（只删不加）
-2. 不够 → 先整章扩写（保住剧情骨架），还差得多就改成"接着往下写"
-3. 每轮只认"真的变长了/变短了"的结果，没效果就换手法，最多两轮
+2. 不够 → 整章扩写（最多两轮，保住剧情骨架；不再从章尾续写，避免重演剧情）
+3. 每轮只认"真的变长了/变短了"的结果，最多两轮
 
 结构性约束（第X轮修复）：
-- 每个改稿调用都必须显式指定 role（扩写/续写走 writer，精简走 reviser），
+- 每个改稿调用都必须显式指定 role（扩写走 writer，精简走 reviser），
   不许再落到"默认槽位 1"那种没做过质量验证的通道；
-- 扩写/续写必须带上本书设定与任务单（context），否则模型只看 700 字尾巴就会另起一本；
+- 扩写必须带上本书设定与任务单（context），否则模型只看半章就会另起一本；
 - 每个改稿结果都要过 validate（调用方传入的一致性校验：主角/人物/世界观），
   不合格直接丢弃、保留原稿，绝不把改飞的稿子换进正文。
 
@@ -21,11 +21,10 @@ import re
 import json
 
 _MIN_GAIN = 60          # 一次改动少于这么多字，算没干活
-_TAIL_CHARS = 900       # 续写时给模型的"上文"长度（给足上下文，避免它退回更早的剧情）
 _CTX_CHARS = 1800       # 改稿时给模型的"本书设定与任务单"长度
 _MAX_TRIM_RATIO = 0.15  # 精简单次最多删全文的 15%（防止模型把精简做成"摘要"把一章砍半）
 _MIN_TRIM = 40          # 精简单次最少要删这么多字（少于此算没删动）
-_TRIM_TRIES = 5         # 一轮超长最多试 5 次小幅精简（实测模型单次常只肯删 100–300 字），仍不行再判废重写
+_TRIM_TRIES = 2         # 一轮超长最多试 2 次小幅精简；再不行交落库闸门重写，避免反复空烧 token
 
 
 def count(text: str) -> int:
@@ -45,7 +44,7 @@ def scene_plan(target: int) -> tuple[int, int]:
 #   目标带（写给写手的要求） ±5%  → 1900–2100
 #   合格带（验收/审计认可）    ±10% → 1800–2200
 #   容差带（放行不返工的上界）   ±15% → 1700–2300
-#   修改带（容差带之外、必重写线之内）：先让字数护栏"改"（精简/扩写/续写），改不动才重写
+#   修改带（容差带之外、必重写线之内）：先让字数护栏"改"（精简/整章扩写），改不动才重写
 #   必重写线（硬阈值）         ±75% → 500–3500（按实测校准：Agnes 3.0 flash 2000 字目标常写 3000–3400，
 #                                      砍 1/3 还能保住剧情，所以放进"先改"区；出线才直接判废重写）
 WORD_TOL_TARGET = 0.05
@@ -192,34 +191,6 @@ def _expand_prompt(text: str, lo: int, hi: int, chapter: int, context: str = "")
 【第{chapter}章原文结束】"""
 
 
-def _append_prompt(tail: str, need: int, hi: int, chapter: int, context: str = "") -> str:
-    budget = max(120, hi - need + 120)
-    lo_add = max(60, need)
-    hi_add = max(lo_add + 60, min(lo_add + 200, budget))
-    return f"""{_ctx(context)}这是小说第{chapter}章的结尾部分：
-
-【上文结尾】
-{tail}
-
-【任务】顺着上文往下接着写，只输出**新增的正文**，不要重复上文，不要重写前面，不要写"完"。
-要求：新增 {lo_add}–{hi_add} 字之间，**绝对不许超过 {hi_add} 字**（超过就作废）；
-1. 接住上文最后一个动作/对话继续推进，可以再展开一个场景或一段对话，但要和上文同一个时空、同一批人，主角还是上文那个人，世界还是本书那个世界；
-2. 【严禁倒退】上文已经发生完的情节（已经完成的交易、已经拿到的票/物件、已经离开的人、已经结束的对话）绝不能再演一遍；人物的钱、票、物件状态必须和上文最后一刻一致；
-3. 【严禁重复】不要复述前文，不要让同一个角色再"第一次进门/再次递钱/再次拿出同一件东西"；
-4. 【严禁总结】不许写总结句/感悟句/决心句/命运句（如"他知道，一切都不一样了""翻盘的机会就在眼前"）；结尾停在具体动作、对话或未完成事件上；
-5. 不要突然跳场景，不要另起一章，不要输出章节标题。
-直接输出新增正文。"""
-
-
-def _cut_to(text: str, limit: int) -> str:
-    """超过 limit 就按句号/换行截断，别把半句话留下"""
-    if count(text) <= limit:
-        return text
-    s = text[:limit]
-    k = max(s.rfind("。"), s.rfind("！"), s.rfind("？"), s.rfind("\n"))
-    return (s[:k + 1] if k > limit * 0.6 else s).strip()
-
-
 def _preclean(clean, text: str) -> str:
     """改稿校验前的确定性净化（如时代违和词机械替换）。净化函数自己异常时不拦。"""
     if not clean:
@@ -280,7 +251,7 @@ def _trim_by_ids(chat, text, lo, hi, chapter, context="", validate=None, role="r
     out = chat(messages=[
         {"role": "system", "content": "你是网文编辑，只挑选要删的句子编号，只输出 JSON 数组。"},
         {"role": "user", "content": _select_prompt(flat, cur, hi, lo, cut_min, cut_max, chapter, context, attempt)},
-    ], temperature=0.2, max_tokens=800, role=role)
+    ], temperature=0.2, max_tokens=800, role=role, stage="length_trim")
     ids = []
     try:
         raw = (out or "").strip()
@@ -323,39 +294,11 @@ def _trim_by_ids(chat, text, lo, hi, chapter, context="", validate=None, role="r
     return new, True, ""
 
 
-def _trim(chat, text, lo, hi, chapter, context="", validate=None, role="reviser", clean=None,
-          cut_min: int = 0, cut_max: int = 0, attempt: int = 1):
-    """小幅精简：单次最多删全文 15%，必须真的删到 cut_min 且不能低于下限/删过头。
-    以前把"砍过头但可回收"的压缩稿也收下，结果 2750 字被砍到 1449 字再续写，剧情回退、结尾变总结段——
-    现在砍过头直接丢弃、换段重试，绝不接收摘要稿。"""
-    cur = count(text)
-    if not cut_min or not cut_max:
-        cut_min = min(max(_MIN_TRIM, cur - hi + 30), max(1, cur - lo))
-        cut_max = min(max(cut_min + 40, int(cur * _MAX_TRIM_RATIO)), max(cut_min, cur - lo))
-    out = chat(messages=[
-        {"role": "system", "content": "你是网文编辑，只做小幅删减，不缩写、不概括、不写新内容。"},
-        {"role": "user", "content": _trim_prompt(text, lo, hi, chapter, context, cut_min, cut_max, attempt)},
-    ], temperature=0.3 if attempt == 1 else 0.2, max_tokens=6000, role=role)
-    out = _preclean(clean, out)
-    n_out = count(out)
-    cut = cur - n_out
-    if cut < _MIN_TRIM or n_out >= cur - 20:          # 没删动
-        return text, False, f"精简没删动（要求删 {cut_min}–{cut_max} 字，实际只少 {max(0, cut)} 字）"
-    if n_out < lo:
-        return text, False, f"精简砍过头（{n_out} 字 < 下限 {lo}，删了 {cut} 字）"
-    if n_out > hi and cut > int(cut_max * 1.15) + 15:
-        return text, False, f"精简删多了（删 {cut} 字，本次上限 {cut_max} 字，疑似写成摘要）"
-    v_ok, v_reason = _check(validate, out)
-    if not v_ok:
-        return text, False, v_reason
-    return out, True, ""
-
-
 def _expand(chat, text, lo, hi, chapter, context="", validate=None, role="writer", clean=None):
     out = chat(messages=[
         {"role": "system", "content": "你是网文作者，在不改剧情的前提下把章节写厚。"},
         {"role": "user", "content": _expand_prompt(text, lo, hi, chapter, context)},
-    ], temperature=0.65, max_tokens=max(3000, int((hi or 2000) * 2.2)), role=role)
+    ], temperature=0.65, max_tokens=max(3000, int((hi or 2000) * 2.2)), role=role, stage="length_expand")
     out = _preclean(clean, out)
     good = count(out) - count(text) >= _MIN_GAIN and count(out) <= hi * 1.25
     if not good:
@@ -366,45 +309,14 @@ def _expand(chat, text, lo, hi, chapter, context="", validate=None, role="writer
     return out, True, ""
 
 
-def _append(chat, text, need, lo, hi, chapter, context="", validate=None, role="writer", clean=None):
-    body = text.rstrip()
-    for _mk in ("（完）", "(完)", "本章完", "——本章完——", "未完待续"):
-        if body.endswith(_mk):
-            body = body[:-len(_mk)].rstrip()
-            break
-    tail = body[-_TAIL_CHARS:]
-    out = chat(messages=[
-        {"role": "system", "content": "你是网文作者，接着上文往下写，只写新增内容。"},
-        {"role": "user", "content": _append_prompt(tail, need, hi, chapter, context)},
-    ], temperature=0.7, max_tokens=max(1500, int(need * 2.4)), role=role)
-    add = count(out)
-    # 模型有时会把上文重新抄一遍，抄的部分不算
-    if add > _TAIL_CHARS and out[:40] in text:
-        out = out[len(out) // 2:]
-        add = count(out)
-    # 续写超了预算就按句号截回去，别让一章干到 2200
-    room = max(80, hi - count(body))
-    if add > room + 40:
-        out = _cut_to(out.strip(), room)
-    good = count(out) >= _MIN_GAIN
-    if not good:
-        return text, False, ""
-    out = _preclean(clean, out)
-    merged = body + "\n\n" + out.strip()
-    v_ok, v_reason = _check(validate, merged)
-    if not v_ok:
-        return text, False, v_reason
-    return merged, True, ""
-
-
 def fix(text: str, lo: int, hi: int, chat, chapter: int = 1,
-        emit=None, stop=None, passes: int = 2,
+        emit=None, stop=None, passes: int = 1,
         context: str = "", validate=None, role: str = "writer", clean=None) -> dict:
     """把一章按进 [lo, hi]；返回 {text, before, after, fixed, log, rejected}
 
     context: 本书设定+任务单（必传，改稿模型必须知道自己在改哪本书）
     validate: 一致性校验可调用对象（如 final_gate.check 包装），不合格的改稿直接丢弃
-    role: 扩写/续写用的模型角色（writer），绝不再走未指定的默认槽位
+    role: 扩写用的模型角色（writer），绝不再走未指定的默认槽位
     clean: 改稿输出进校验前的确定性净化（如 era_guard.autofix 把违和词机械换掉）；
            模型改稿顺手塞个违和词时，净化后再校验，不整份丢弃
     """
@@ -425,7 +337,7 @@ def fix(text: str, lo: int, hi: int, chat, chapter: int = 1,
         lo, hi = int(lo * 0.9) or 1800, int(lo * 1.1) or 2200
 
     def trim_loop(label=""):
-        """超长：每次最多删 15%，最多试 3 次；删不动/删过头就换段重试，不接摘要稿。"""
+        """超长：每次最多删 15%，最多试 _TRIM_TRIES 次；删不动/删过头就换段重试，不接摘要稿。"""
         nonlocal text
         for attempt in range(_TRIM_TRIES):
             if stopped():
@@ -456,28 +368,25 @@ def fix(text: str, lo: int, hi: int, chat, chapter: int = 1,
         say(f"字数超标（{count(text)} 字 > {hi}），开始小幅精简（单轮最多删 15%）")
         trim_loop()
 
-    # 偏短：最多两轮，一轮整章扩写、一轮接着往下写
+    # 偏短：只做整章扩写（默认最多一轮）。不再从章尾“续写一段”——实测续写会重演后文、打乱章末落点。
+    # 明显偏短（低于下限 80%，如目标 1800 却只有 1189 字）时扩写提示词很难一次补足，
+    # 实测连扩两轮只多 130 字还白烧 1.4 万 token；直接交给外层带着问题重写更省。
     grew = False
+    # 只有短到补不回来（低于下限 72%，如目标 1800 却只有 1189/1290 字）才直接交给外层重写；
+    # 1390–1450 字这种差一两百字的稿子仍值得花 1 次扩写救回来，不应一刀切跳过导致整章重写。
+    if passes <= 1 and count(text) < int(lo * 0.72):
+        say(f"字数明显不足（{count(text)} 字 < 下限 {lo} 的 80%），不做局部扩写，交给外层重写")
+        passes = 0
     for i in range(passes):
         if stopped():
             break
         cur = count(text)
         if cur >= lo:
             break
-        need = lo - cur + 100
-        if i == 0 and cur >= lo * 0.82:
-            # 差得不多，直接续写更自然，避免整章重写跑偏
-            say(f"字数不足（{cur} 字 < {lo}），接着往下补 {need} 字")
-            text, ok, why = _append(chat, text, need, lo, hi, chapter, context, validate, role, clean)
-            method = "续写"
-        elif i == 0:
-            say(f"字数不足（{cur} 字 < {lo}），整章扩写到 {lo} 字")
-            text, ok, why = _expand(chat, text, lo, hi, chapter, context, validate, role, clean)
-            method = "扩写"
-        else:
-            say(f"还差（{cur} 字 < {lo}），再续一段")
-            text, ok, why = _append(chat, text, need, lo, hi, chapter, context, validate, role, clean)
-            method = "续写"
+        say(f"字数不足（{cur} 字 < {lo}），整章扩写到 {lo} 字" +
+            ("（第2轮）" if i else ""))
+        text, ok, why = _expand(chat, text, lo, hi, chapter, context, validate, role, clean)
+        method = "扩写"
         now = count(text)
         if ok and now > cur:
             grew = True
@@ -487,15 +396,15 @@ def fix(text: str, lo: int, hi: int, chat, chapter: int = 1,
                 rejected.append(why)
                 say(f"{method}稿不合格，已丢弃保留原稿：{why[:80]}")
             else:
-                say(f"{method}没效果，换别的试")
+                say(f"{method}没效果")
             if i == 0:
                 continue
             break
 
-    # 续写/扩写写嗨了超出上界：再收一轮（小幅多轮）。
-    # 只有真的扩写/续写过才需要收——原本就超长的稿子前面已经精简过了，同一份稿子再跑纯属白跑。
+    # 扩写写嗨了超出上界：再收一轮小幅精简。
+    # 只有真的扩写过才需要收——原本就超长的稿子前面已经精简过了，同一份稿子再跑纯属白跑。
     if grew and count(text) > hi and not stopped():
-        say(f"续写超出上界（{count(text)} 字 > {hi}），收一收")
+        say(f"扩写超出上界（{count(text)} 字 > {hi}），收一收")
         trim_loop()
 
     after = count(text)

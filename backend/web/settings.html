@@ -146,15 +146,30 @@ async function save() {
 
 // ===== 引擎开关 =====
 const TOGGLE_DEFS = [
+  {key: "voice_anchor", label: "文风锚", type: "bool", desc: "写作时注入你自己的范文和禁用词"},
+  {key: "beats_guide", label: "节拍表", type: "bool", desc: "把本章必须发生的节点写进 prompt"},
+  {key: "gate_review", label: "审核闸门", type: "bool", desc: "写完先查占位符/字数/节拍，不过就重写一次"},
+  {key: "style_guard", label: "风格指纹", type: "bool", desc: "按成品统计写，写完校验"},
+  {key: "para_lib", label: "段落库", type: "bool", desc: "写同类场景前调成品段落当参照"},
+  {key: "beat_lib", label: "节拍类型库", type: "bool", desc: "导演只能从 8 类节拍里选"},
+  {key: "targeted_rewrite", label: "定向重写", type: "bool", desc: "只改没达标的那几段，不整章重来"},
+  {key: "golden_set", label: "黄金集回归", type: "bool", desc: "改完 prompt 跑同一批考题对比"},
+  {key: "reader_review", label: "成品验收", type: "bool", desc: "每章让模型当读者打分，挂了计入落库闸门"},
+  {key: "deep_audit", label: "39 维深审", type: "bool", desc: "审计分偏低时自动跑 39 维体检"},
+  {key: "quality_stop", label: "质量熔断", type: "bool", desc: "连续 2 章低于 5 分自动停线"},
   {key: "scenes", label: "场景拆解", type: "bool", desc: "把一章拆成3-5个场景再写"},
   {key: "roleplay", label: "角色扮演排演", type: "bool", desc: "对话场景先让角色互演再写"},
-  {key: "critics", label: "多批评者深审", type: "bool", desc: "写完后三视角挑刺"},
   {key: "vector_rag", label: "向量语义记忆", type: "bool", desc: "语义检索旧章节（需建索引，默认关）"},
   {key: "auto_patrol", label: "跨章矛盾巡检", type: "bool", desc: "定期回扫找前后矛盾"},
   {key: "patrol_interval", label: "巡检间隔（章）", type: "num", desc: "每 N 章巡检一次"},
   {key: "auto_export", label: "写完自动导出", type: "bool", desc: "全书写完自动导出TXT"},
   {key: "state_changes", label: "人物状态记录", type: "bool", desc: "记录每章人物状态变化"},
   {key: "inter_chapter_delay", label: "章间等待（秒）", type: "num", desc: "防限流，0=不等待"},
+  {key: "deep_audit_below", label: "39 维触发分", type: "num", desc: "审计分低于此值才跑深审（3-9）"},
+  {key: "prose_repair", label: "文风局部修复", type: "bool", desc: "重复段/剧本化只改命中段"},
+  {key: "targeted_state_repair", label: "状态矛盾局部修复", type: "bool", desc: "凭空物件/归属矛盾只改命中段"},
+  {key: "targeted_continuity_repair", label: "连贯性局部修复", type: "bool", desc: "时间线/硬跳场/跨章衔接只改命中段"},
+  {key: "targeted_term_repair", label: "禁写词局部修复", type: "bool", desc: "写到禁用词时只改命中段"},
 ];
 let toggles = {};
 

@@ -63,7 +63,7 @@ def propose_delta(canon: dict, chapter: int, title: str, draft: str, pp: dict, c
     prompt = build_prompt(chapter, title, draft, pp, canon, existing_rel)
     try:
         text = chat(messages=[{"role": "user", "content": prompt}],
-                    temperature=0.2, max_tokens=600, fast=True, role="judge")
+                    temperature=0.2, max_tokens=600, fast=True, role="judge", stage="story_bible")
         if text.startswith("```"):
             text = text.split("\n", 1)[1].rsplit("```", 1)[0].strip()
         return json.loads(text)

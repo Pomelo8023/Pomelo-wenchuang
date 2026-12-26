@@ -27,6 +27,8 @@ TITLE_LEAK = re.compile(rf"^\s*[【\[]?\s*第\s*{_NUM}\s*章\s*[】\]]?\s*[/／|
 TITLE_LINE = re.compile(rf"^\s*[【\[]?\s*第\s*{_NUM}\s*章\s*[】\]]?[\s　]*[/／|｜·:：]")
 TITLE_BARE = re.compile(rf"^\s*[【\[]?\s*第\s*{_NUM}\s*章\s*[】\]]?\s*$")
 SCENE_LEAK = re.compile(r"^\s*[#*\-\s]*【\s*场景\s*\d+")
+# 提示词/工作单术语泄漏进正文（实测弱模型写出“他想起任务单上的‘钟楼第七码’”）
+PROMPT_LEAK = re.compile(r"任务单(?:上的|里|中|要求|写着|规定)|本章任务单|【?(?:本章目标|必须发生|章末落点|出场人物)】?\s*[：:]")
 
 DUPLICATE_MIN_LEN = 30
 DUPLICATE_MAX_COUNT = 3
@@ -216,7 +218,8 @@ def structure_problems(acc: dict | None) -> list:
         _c_txt = f"{acc.get('model_note') or ''} {acc.get('worst_quote') or ''}".strip()
         if not _c_txt or any(w in _c_txt for w in _hard_words):
             out.append("读者指出正文存在明确的前后硬矛盾（物件归属/人物进退场/时间地点）")
-    # 兜底：模型没填 contradiction 字段，但连续性低于 5.5 且挑刺原话明确点了前后矛盾
+    # 兜底：模型没填 contradiction 字段，但连续性未满分且挑刺原话明确点了前后矛盾。
+    # 该结果现在只作为“读者结构提示”警告展示，不再一票拒收，所以可以恢复较敏感的 5.5 阈值。
     _cont_dim = next((d for d in (acc.get("dims") or []) if d.get("key") == "continuity"), None)
     if not out and _cont_dim:
         try:
@@ -307,6 +310,9 @@ def check(draft: str, words_min: int = 0, words_max: int = 0,
     leaks = [p for p in paras if TITLE_LEAK.search(p) or TITLE_LINE.search(p) or TITLE_BARE.search(p) or SCENE_LEAK.search(p)]
     if leaks:
         problems.append(f"标题/场景标记泄漏 {len(leaks)} 行（例：『{leaks[0][:28]}』）")
+    _prompt_leaks = [m.group(0) for p in paras for m in PROMPT_LEAK.finditer(p)]
+    if _prompt_leaks:
+        problems.append("提示词/工作单术语泄漏进正文：" + "、".join(dict.fromkeys(_prompt_leaks))[:30])
 
     # 输出截断：模型撞到 max_tokens 会在句子中间断掉（验证本11 第1章结尾断在“却能换成您急需的”）
     _open_q = text.count("“") + text.count("「")
@@ -338,12 +344,20 @@ def check(draft: str, words_min: int = 0, words_max: int = 0,
 
     n = len(re.sub(r"\s", "", text))
     wmin, wmax = _num(words_min), _num(words_max)
-    # words_min / words_max 传进来的就是"拒收带"（words_per ±15%）：
-    # 按非空白字数比，出线即拒收，不再自己另加一层 15% 容差
-    if wmax and n > wmax:
-        problems.append(f"字数超标：{n} 字，超出可接受上限 {wmax}")
-    if wmin and n < wmin:
-        problems.append(f"字数不足：{n} 字，低于可接受下限 {wmin}")
+    # words_min / words_max 是拒收带（words_per ±15%）。
+    # 但后处理/局部修复/确定性清理会自然删掉几十字（实测第2章 1733→1653，只差 2.8% 却被整章拒收重写），
+    # 且实测 1608 字这种差 92 字到 1700 的稿子值得放行而非整章重写（多花 2.5–12 万 token）。
+    # 与写稿阶段字数护栏同一个宽容口径：下限宽容 5.5%、上限宽容 3%。
+    if wmax:
+        if n > wmax * 1.03:
+            problems.append(f"字数超标：{n} 字，超出可接受上限 {wmax}")
+        elif n > wmax:
+            warnings.append(f"字数略超上限：{n} 字（可接受上限 {wmax}，宽容 ≤3% 已放行）")
+    if wmin:
+        if n < wmin * 0.945:
+            problems.append(f"字数不足：{n} 字，低于可接受下限 {wmin}")
+        elif n < wmin:
+            warnings.append(f"字数略低于下限：{n} 字（可接受下限 {wmin}，宽容 ≥5.5% 已放行）")
 
     # ===== 内容一致性（需要 canon / plan）=====
     canon = canon if isinstance(canon, dict) else None

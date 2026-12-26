@@ -506,6 +506,20 @@ def test_commit_stage_no_undefined_globals_and_engine_keeps_atomic_tx():
     # run_engine 内不再内联大段人物循环或伏笔循环，统一走 commit_stage
     run_src = eng[eng.index("def run_engine("):]
     assert "commit_stage as _cs" in run_src and "_cs.persist_characters" in run_src and "_cs.run_foreshadow_stage" in run_src
+    # 回归：engine.py 曾漏导入 _DUP_PREFIXES，导致写手每次写作都 NameError 并跳章；静态查所有嵌套作用域
+    for rel in ("engine/engine.py", "main.py"):
+        src = (be / rel).read_text(encoding="utf-8")
+        st2 = symtable.symtable(src, rel, "exec")
+        mod_names = {s.get_name() for s in st2.get_symbols()} | set(dir(builtins))
+        bad = []
+        def _walk(tbl):
+            for s in tbl.get_symbols():
+                if s.is_global() and not s.is_assigned() and s.get_name() not in mod_names:
+                    bad.append(s.get_name())
+            for c in tbl.get_children():
+                _walk(c)
+        _walk(st2)
+        assert not bad, f"{rel} 引用了未定义全局名: {sorted(set(bad))}"
 
 
 def test_sse_frame_multiline_safe():

@@ -1,4 +1,4 @@
-﻿@echo off
+@echo off
 chcp 65001 >nul
 setlocal
 
@@ -16,7 +16,9 @@ if not errorlevel 1 (
 )
 
 set "PYEXE="
-call :try_python "%ROOT%.venv\Scripts\python.exe"
+call :try_python "%POMELO_PYTHON%"
+if not defined PYEXE call :try_python "%ROOT%.venv\Scripts\python.exe"
+if not defined PYEXE call :try_config_python
 if not defined PYEXE call :try_python "python"
 if not defined PYEXE (
     for /d %%D in ("%LOCALAPPDATA%\Doubao\User Data\sandbox_runtime\bases\*") do (
@@ -45,6 +47,7 @@ if not defined PYEXE (
 title Pomelo文创后端
 echo ==========================================
 echo   Pomelo文创后端启动中...
+echo   使用 Python：%PYEXE%
 echo   电脑访问：http://127.0.0.1:8000
 echo   手机与本机连同一 Wi-Fi 时可用下面地址：
 for /f "tokens=2 delims=:" %%i in ('ipconfig ^| findstr /c:"IPv4"') do for /f "tokens=1" %%j in ("%%i") do echo     http://%%j:8000
@@ -52,13 +55,22 @@ echo   提示：在公共/不信任的 Wi-Fi 下请勿用 0.0.0.0 暴露端口
 echo   关闭本窗口即停止服务
 echo ==========================================
 
-"%PYEXE%" -X utf8 main.py
+"%PYEXE%" -X utf8 -u "%ROOT%run_server.py"
 if errorlevel 1 pause
 endlocal
 exit /b 0
 
+:try_config_python
+if not exist "%ROOT%runtime_python.txt" goto :eof
+set "CAND="
+set /p CAND=<"%ROOT%runtime_python.txt"
+if not defined CAND goto :eof
+call :try_python "%CAND%"
+goto :eof
+
 :try_python
 set "CAND=%~1"
+if not defined CAND goto :eof
 if "%CAND%"=="python" (
     where python >nul 2>nul
     if errorlevel 1 goto :eof

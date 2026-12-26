@@ -218,7 +218,7 @@ def _set_progress_quiet(project: str, **fields):
 
 
 def spawn_engine_job(project: str, total_chapters: int, start_chapter: int = 1,
-                     end_chapter: int = 0, on_event=None) -> dict:
+                     end_chapter: int = 0, on_event=None, skip_existing: bool = False) -> dict:
     """起一个生成线程，并在线程结束时自动销号。
 
     以前只登记不注销：跑完的项目会永远留在 running_jobs 里，/api/health 一直报"在跑"，
@@ -241,7 +241,7 @@ def spawn_engine_job(project: str, total_chapters: int, start_chapter: int = 1,
     def _target():
         try:
             engine_module.run_engine(project, total_chapters, _push, stop_event,
-                                     start_chapter, end_chapter)
+                                     start_chapter, end_chapter, skip_existing=skip_existing)
         except BaseException as e:  # 线程里抛什么都别静默带走
             msg = f"{type(e).__name__}: {str(e)[:150]}"
             log.exception(f"生成线程异常退出：{project}")
@@ -521,6 +521,7 @@ class SettingsRequest(BaseModel):
     tech_level: str = ""
     style_anchors: str = ""
     taboos: str = ""
+    reference_mode: str = ""  # 参考小说使用方式：style/structure/setting/full_new/rewrite/continue
     force: bool = False  # 已有正文的书改书名时，必须显式确认
 
 
@@ -561,6 +562,7 @@ class OutlineRequest(BaseModel):
     chapters: int = 30
     project_name: str = ""
     force: bool = False  # 已有正文的书，一键生成会覆盖设定，必须显式确认
+    reference_mode: str = ""  # 参考小说使用方式，空则读 canon 里已保存的
 
 
 # ===== 项目 =====
@@ -609,7 +611,10 @@ async def reject_cleared_project(request: Request, call_next):
             except ValueError:
                 msg = "项目名不合法"
                 return JSONResponse({"detail": msg, "error": msg}, status_code=400)
-            if pname in _CLEARED_PROJECTS and not (PROJECTS_DIR / pname).exists():
+            # 清空/删除后记下墓碑：旧页面还会拿着旧项目名轮询，不能因为目录被某次请求
+            # 重新 mkdir 出来就放行，否则会“删了又复活成空书”。用户重新新建同名书时
+            # create_project 会显式 discard 这个墓碑，不会误伤正常新建。
+            if pname in _CLEARED_PROJECTS:
                 msg = "项目不存在或已被删除"
                 return JSONResponse({"detail": msg, "error": msg}, status_code=404)
     return await call_next(request)
@@ -876,6 +881,31 @@ async def start_generate(req: GenerateRequest):
     if not (PROJECTS_DIR / pname).exists():
         raise HTTPException(404, "项目不存在，先在书架新建一本书")
 
+    # 全书续写模式（非强制、非单章重写）：自动从“第一处缺章”继续，已有章节由引擎跳过保留。
+    # 不再信任前端传来的 start_chapter（旧前端用进度指针+1，暂停在第7章会直接跳去写第8章，留下缺章）。
+    full_book_mode = req.end_chapter <= 0
+    auto_resume = full_book_mode and not req.force
+    start_chapter = max(1, int(req.start_chapter or 1))
+    _have_chs = set()
+    if auto_resume:
+        try:
+            _conn0 = crud.get_conn(get_project_db(pname))
+            try:
+                _rows0 = _conn0.execute(
+                    "SELECT chapter, content FROM chapters WHERE chapter BETWEEN 1 AND ?",
+                    (int(req.total_chapters or 0),)
+                ).fetchall()
+                _have_chs = {int(r[0]) for r in _rows0 if str(r[1] or "").strip()}
+            finally:
+                _conn0.close()
+        except Exception:
+            _have_chs = set()
+        _missing_chs = [i for i in range(1, int(req.total_chapters or 0) + 1) if i not in _have_chs]
+        if not _missing_chs:
+            _set_progress_quiet(pname, status="completed", current_step="done", last_error="")
+            return {"status": "already_completed", "message": "全书章节已经齐全，不需要继续生成"}
+        start_chapter = _missing_chs[0]
+
     # 设定自洽检查（自动化）：能推导的直接修并记台账，涉及创作意图的才拦人
     if not req.force:
         try:
@@ -922,27 +952,10 @@ async def start_generate(req: GenerateRequest):
         except Exception as _e:
             print(f"[CANON GATE] skipped: {type(_e).__name__}: {_e}", flush=True)
 
-    # 防覆盖：从已有章节处开跑会连后面的章一起重写（引擎按 start..total 顺序写），
-    # 单章重写必须显式带 end_chapter，整本重来必须显式 force。
-    if not req.force and req.end_chapter <= 0:
-        exist_max, exist_cnt = 0, 0
-        try:
-            _c = crud.get_conn(get_project_db(pname))
-            row = _c.execute("SELECT COUNT(*), COALESCE(MAX(chapter),0) FROM chapters").fetchone()
-            _c.close()
-            exist_cnt, exist_max = int(row[0] or 0), int(row[1] or 0)
-        except Exception:
-            exist_cnt, exist_max = 0, 0
-        if exist_cnt > 0 and req.start_chapter <= exist_max:
-            raise HTTPException(
-                status_code=409,
-                detail=(f"这本书已经写了 {exist_cnt} 章（最新第 {exist_max} 章）。"
-                        f"从第 {req.start_chapter} 章开跑会把第 {req.start_chapter}–{req.total_chapters} 章"
-                        f"全部重写覆盖。要续写请从第 {exist_max + 1} 章开始；只想重写某一章请用「重写本章」。"),
-            )
+    # 自动续写模式由后端按已落库章节挑第一处缺章；已有章节由引擎跳过保留，不再整段覆盖重写。
 
     # 图纸校验：书名/主角/世界观/大纲是空的，不许开写（可 force 硬来）
-    if not req.force and req.start_chapter <= 1:
+    if not req.force and start_chapter <= 1:
         try:
             import json as _json2
             _bp = PROJECTS_DIR / pname / "story" / "state" / "canon.json"
@@ -991,9 +1004,10 @@ async def start_generate(req: GenerateRequest):
             # 给旧线程一点时间收尾，但不阻塞整个服务
             await asyncio.sleep(0.3)
     
-    spawn_engine_job(pname, req.total_chapters, req.start_chapter, req.end_chapter,
-                     on_event=on_event)
-    return {"status": "started"}
+    spawn_engine_job(pname, req.total_chapters, start_chapter, req.end_chapter,
+                     on_event=on_event, skip_existing=auto_resume)
+    return {"status": "started", "start_chapter": start_chapter,
+            "auto_resume": auto_resume, "written_chapters": len(_have_chs) if auto_resume else None}
 
 
 @app.post("/api/generate/stop")
@@ -1081,6 +1095,55 @@ async def get_progress(name: str):
     crud.init_db(db)
     conn = crud.get_conn(db)
     p = crud.get_progress(conn)
+    # 实际落库章数（只统计有正文的章节），别再把中途暂停的“正在写第N章”当成已写完N章
+    try:
+        row = conn.execute(
+            "SELECT COUNT(*), COALESCE(MAX(chapter),0) FROM chapters "
+            "WHERE TRIM(COALESCE(content,'')) <> ''"
+        ).fetchone()
+        p["written_chapters"] = int(row[0] or 0)
+        p["latest_written_chapter"] = int(row[1] or 0)
+    except Exception:
+        p["written_chapters"] = 0
+        p["latest_written_chapter"] = 0
+    # 全书累计真实 Token 用量（来自每章写入的 token_usage；无记录时返回 0）
+    try:
+        trow = conn.execute(
+            "SELECT COALESCE(SUM(input_tokens),0), COALESCE(SUM(output_tokens),0), "
+            "COALESCE(SUM(total_tokens),0), COALESCE(SUM(calls),0), "
+            "COALESCE(SUM(estimated_calls),0), COUNT(*) FROM token_usage"
+        ).fetchone()
+        p["token_usage"] = {
+            "input_tokens": int(trow[0] or 0),
+            "output_tokens": int(trow[1] or 0),
+            "total_tokens": int(trow[2] or 0),
+            "calls": int(trow[3] or 0),
+            "estimated_calls": int(trow[4] or 0),
+            "chapters": int(trow[5] or 0),
+        }
+    except Exception:
+        p["token_usage"] = {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0,
+                            "calls": 0, "estimated_calls": 0, "chapters": 0}
+    # 当前章还在生成时，token_usage 表里还没有这一章；把内存里实时账本叠加展示，
+    # 避免界面在整章写完前只显示上一章数据。写完落库后以 DB 为准，不重复累加。
+    try:
+        _live = (engine_module.active_token_usage(safe_project_name(name))
+                 or engine_module.active_token_usage(name))
+        _live_ch = int((_live or {}).get("chapter") or 0)
+        if _live_ch:
+            _has_row = conn.execute(
+                "SELECT 1 FROM token_usage WHERE chapter=? LIMIT 1", (_live_ch,)).fetchone()
+            if not _has_row:
+                p["token_usage"]["input_tokens"] += int(_live.get("input_tokens") or 0)
+                p["token_usage"]["output_tokens"] += int(_live.get("output_tokens") or 0)
+                p["token_usage"]["total_tokens"] += int(_live.get("total_tokens") or 0)
+                p["token_usage"]["calls"] += int(_live.get("calls") or 0)
+                p["token_usage"]["estimated_calls"] += int(_live.get("estimated_calls") or 0)
+                p["token_usage"]["chapters"] += 1
+                p["token_usage"]["live_chapter"] = _live_ch
+                p["token_usage"]["live_by_stage"] = _live.get("by_stage") or {}
+    except Exception:
+        pass
     conn.close()
     return p
 

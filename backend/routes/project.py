@@ -349,12 +349,53 @@ async def get_settings(name: str):
     result = {}
     if canon_path.exists():
         canon = json.loads(canon_path.read_text(encoding="utf-8"))
+        # 兼容历史数据：有的旧书只有 protagonist，没有 protagonist_name；页面的
+        # “主角名”输入框只认 protagonist_name，这里统一补齐，避免页面显示为空、
+        # 保存一次又把后端主角名冲掉。
+        _pn = str(canon.get("protagonist_name") or canon.get("protagonist") or "").strip()
+        canon["protagonist_name"] = _pn
+        canon["protagonist"] = _pn
         if isinstance(canon.get("outline"), dict):
             phases = canon["outline"].get("phases", [])
             outline_text = ""
             for i, p in enumerate(phases):
                 outline_text += f"第{i+1}阶段（{p.get('chapters','')}）：{p.get('summary','')}\n"
             canon["outline"] = outline_text.strip()
+        # 这些字段在 canon 里可能是结构化列表（AI 一键生成/旧版数据），直接丢给 textarea
+        # 会显示成 [object Object]。返回前统一转成人能读的文本，保存时仍保留原结构。
+        if isinstance(canon.get("phases"), list):
+            _phase_lines = []
+            for i, p in enumerate(canon["phases"]):
+                if isinstance(p, dict):
+                    _phase_lines.append(f"第{i+1}阶段（{p.get('chapters','')}）：{p.get('summary','')}")
+                elif p:
+                    _phase_lines.append(str(p))
+            canon["phases"] = "\n".join(_phase_lines)
+        if isinstance(canon.get("chapter_outline"), list):
+            _co_lines = []
+            for e in canon["chapter_outline"]:
+                if isinstance(e, dict):
+                    _head = str(e.get("chapters") or e.get("chapter_range") or "").strip()
+                    _body = str(e.get("summary") or e.get("title") or "").strip()
+                    _co_lines.append((_head + "：" + _body).strip("：") if (_head or _body) else "")
+                elif e:
+                    _co_lines.append(str(e))
+            canon["chapter_outline"] = "\n".join(x for x in _co_lines if x)
+        if isinstance(canon.get("volume_outline"), (list, dict)):
+            _vo = canon["volume_outline"]
+            if isinstance(_vo, dict):
+                _vo = _vo.get("volumes") or []
+            _vo_lines = []
+            if isinstance(_vo, list):
+                for v in _vo:
+                    if isinstance(v, dict):
+                        _name = v.get("name") or v.get("title") or v.get("volume") or ""
+                        _rg = v.get("chapters") or v.get("range") or ""
+                        _desc = v.get("conflict") or v.get("summary") or ""
+                        _vo_lines.append("；".join(x for x in [str(_rg), str(_name), str(_desc)] if x))
+                    elif v:
+                        _vo_lines.append(str(v))
+            canon["volume_outline"] = "\n".join(_vo_lines)
         # 自动补 volume_outline 字段
         if "volume_outline" not in canon:
             canon["volume_outline"] = ""
@@ -419,6 +460,13 @@ async def get_settings(name: str):
         if words_fixed:
             break
     result["words_fixed"] = words_fixed or 2000
+
+    # 参考小说元信息：设定页用来显示上传状态 / 章节数 / 当前参考方式
+    try:
+        from engine import reference_novel as _refnovel
+        result["reference"] = _refnovel.describe(PROJECTS_DIR / safe_project_name(name), result)
+    except Exception:
+        result["reference"] = {"exists": False, "mode": "", "modes": {}}
 
     return result
 

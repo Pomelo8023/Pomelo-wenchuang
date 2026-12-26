@@ -186,6 +186,13 @@ hook_to_resolve 必须填其中一条的 id，hook_resolve_summary 写清楚"这
             "不许把上一章已经完成的交易/结果重写一遍，不许让已经到手的东西又回到柜台重新交换，"
             "也不许让已经离开的人无交代地原地重来。"
         )
+    scene_req = (
+        "scenes 必须正好 3 个场景（不许 1 个、2 个或超过 3 个）：第1个场景必须原样落实必发生节点1，"
+        "后面每个必发生节点都必须至少落到一个场景里并按顺序分配；最后一个场景停在章末落点；"
+        "前一场完成的事后一场只接着往下推进，绝不许两场写同一场交易/同一次刁难/同一个宣布；"
+        "只在 characters 名单内选人，路人写“有人/人影”，不许起名；每个场景目标写清这一场结束时局面有什么变化。"
+        if scenes_enabled else "scenes 输出空数组 []（本章不拆场景）。"
+    )
     prompt = f"""你是顶级网文导演，精通爽点工程学。为第 {chapter}/{total} 章生成具体 beat。
 
 【全局设定】
@@ -251,19 +258,28 @@ hook_to_resolve 必须填其中一条的 id，hook_resolve_summary 写清楚"这
   "hook_to_resolve": "伏笔id或null",
   "hook_resolve_summary": "怎么收的或null",
   "hook_to_plant": "新伏笔或null",
-  "ending_hook": "章末钩子"
+  "ending_hook": "章末钩子",
+  "scenes": [
+    {{"scene_no": 1, "goal": "本场景要达成的目标", "location": "地点", "characters": ["出场人物"], "conflict": "场景冲突", "transition": "如何过渡到下一场景", "length": "300-500字"}}
+  ],
+  "self_check": {{"ok": true, "issues": []}}
 }}
-要求：must_happen 必须 3 条、每条都写具体事件，不许写"展开剧情"这种空话；must_not 至少 2 条；ends_at 必须写。
+要求：
+1. must_happen 必须 3 条、每条都写具体事件，不许写"展开剧情"这种空话；must_not 至少 2 条；ends_at 必须写。
+2. {scene_req}
+3. 输出前先自检（self_check）：只查硬矛盾——关键物品/胜负归属在 must_happen 与 ends_at 是否一致、必发生各条是否互相打架/重复、点名人物是否都在 characters、must_not 是否否定 must_happen、是否退回上一章交接便条之前的状态。有矛盾就把 ok 设为 false 并在 issues 里写清怎么改；没有就输出 ok=true、issues=[]。
 硬一致性（违反就直接作废）：
-- must_happen 最后的结果（谁拿到什么东西、谁占上风）必须和 ends_at 里拿着东西/站在哪里的人完全一致；不许必发生写“李响拿到工业券”，ends_at 又写“赵大柱捏着那张工业券走出土屋”。
-- must_happen 里出现的所有人物都必须列进 characters；不许正文必写“赵大柱媳妇”，名单里却没有她。
-- must_not 不许否定 must_happen 里必须发生的事（例：must_happen 要李响主动提出交换，must_not 就不能写“不要让李响主动提条件”）。
-- 同一件事只做一次：不要先写修好又当没修再修一遍、先给券后又要券。
-- 必须接住上一章交接便条：上一章最后已经完成的动作/结果，本章必须从它的下一步开始写；不许回到更早的柜台画面重来一遍。
-- 冲突解决手段要直接、当场见效（修好机器/拿出实物证据/当众对质），不要写需要复杂信息差、设局、靠广播念几句话就吓服反派的计谋，也不许反派没有合理理由突然降智服软。
+- must_happen 最后的结果（谁拿到什么、谁占上风）必须和 ends_at 里拿着东西/站在哪里的人完全一致；不许一边写甲拿到关键物件、一边在 ends_at 写乙拿着它。
+- must_happen 里出现的所有人物都必须列进 characters；正文必写到的配角不能漏出名单。
+- must_not 不许否定 must_happen 里必须发生的事（例：must_happen 要主角主动提出方案，must_not 就不能写“不要让主角主动提条件”）。
+- 同一件事只做一次：已经解决的事不许后面当作没发生再写一遍。
+- 必须接住上一章交接便条：上一章最后已经完成的动作/结果，本章必须从它的下一步开始写；不许回到更早的场景重来一遍。
+- 冲突解决手段要直接、当场见效，具体手段必须来自本章设定和现有线索；不要临时换一件与设定无关的物件或另起一个故事，也不许反派没有合理理由突然服软。
 直接输出 JSON。"""
 
-    text = chat(messages=[{"role": "user", "content": prompt}], temperature=0.7, max_tokens=1600, fast=True, role="planner")
+    # 预算：单次输出里同时带 3 场景 + 自检，给够 2200 tokens；合并后总额仍比“规划+场景拆解”两次调用省
+    text = chat(messages=[{"role": "user", "content": prompt}], temperature=0.7, max_tokens=2200, fast=True,
+                role="planner", stage="plan")
     if text.startswith("```"):
         text = text.split("\n", 1)[1].rsplit("```", 1)[0].strip()
     try:
@@ -291,15 +307,55 @@ hook_to_resolve 必须填其中一条的 id，hook_resolve_summary 写清楚"这
         beat["hook_to_resolve"] = aging_hooks[0]["id"]
         beat["hook_resolve_summary"] = f"回收伏笔：{aging_hooks[0]['summary']}"
         beat["_hook_forced"] = True
-    # 场景层（DOC：Detailed Outline Control，把一章拆成可执行场景）
-    if scenes_enabled:
+    # 自检结果随任务单一起返回，引擎用 plan_self_check 读取；不再为自检多发一次 judge 调用
+    _sc = beat.pop("self_check", None) if isinstance(beat, dict) else None
+    if isinstance(_sc, dict):
+        beat["_self_check"] = {
+            "ok": bool(_sc.get("ok", True)),
+            "issues": [str(x).strip() for x in (_sc.get("issues") or []) if str(x).strip()],
+        }
+    # 场景层（DOC）：优先进同一次规划调用里生成的 scenes，省掉第二次 planner 请求；
+    # 模型没给 scenes 时用确定性 _split_scenes 兜底，不再额外调一次模型。
+    if scenes_enabled and not beat.get("_parse_failed"):
+        raw_scenes = beat.get("scenes") if isinstance(beat.get("scenes"), list) else []
+        raw_scenes = [s for s in raw_scenes if isinstance(s, dict)]
         try:
-            beat["scenes"] = generate_scenes(beat)
+            if len(raw_scenes) >= 3:
+                beat["scenes"] = _ensure_beats_covered(_dedup_scenes(raw_scenes)[:3], beat)
+            elif len(raw_scenes) in (1, 2):
+                beat["scenes"] = _ensure_beats_covered(_split_scenes(beat, raw_scenes[0], 3), beat)
+            else:
+                beat["scenes"] = _ensure_beats_covered(_split_scenes(beat, None, 3), beat)
         except Exception:
             beat["scenes"] = []
     else:
         beat["scenes"] = []
     return beat
+
+
+def plan_self_check(beat: dict, prev_handoff: str = "") -> dict:
+    """任务单写前自检：先用规划同一次调用里产出的 self_check，再补齐确定性互检。
+    只有旧任务单/模型漏输出 self_check 时，才退回独立的 audit_beat_consistency 调用。
+    返回 {"ok": bool, "issues": [str]}；模型异常默认放行。"""
+    if not isinstance(beat, dict):
+        return {"ok": True, "issues": []}
+    det_issues = []
+    if prev_handoff:
+        try:
+            from engine import handoff_guard as _hg
+            det_issues = _hg.check_plan(beat, prev_handoff) or []
+        except Exception as _exc:
+            _diag.swallow(__name__, _exc)
+    sc = beat.get("_self_check")
+    if isinstance(sc, dict):
+        issues = [str(x).strip() for x in (sc.get("issues") or []) if str(x).strip()]
+        if sc.get("ok") is False and not issues:
+            issues = ["任务单自检发现未说明的硬矛盾"]
+        for x in det_issues:
+            if x not in issues:
+                issues.insert(0, x)
+        return {"ok": not issues, "issues": issues}
+    return audit_beat_consistency(beat, prev_handoff=prev_handoff)
 
 
 def simplify_beat(chapter: int, beat: dict, canon: dict, reject_reason: str = "", prev_handoff: str = "") -> dict:
@@ -319,14 +375,15 @@ def simplify_beat(chapter: int, beat: dict, canon: dict, reject_reason: str = ""
     prompt = f"""你是网文责编。第{chapter}章任务单连续两次没过质检，拒收原因：{reject_reason[:260]}
 这不是要换剧情，而是原任务单对单章 2000 字太重：节点多、人物多、东西转手多，写手一写就乱。
 {prev_block}
-请保留本章核心目标和故事走向，重写一张"更简单、一次能写顺"的任务单：
-1. must_happen 只保留 2 条，按“先受压、再翻盘”拆成两场：第1条=对手当面发难、把主角逼到墙角（反派要抢/要罚/要封，冲突起来，别急着解决）；第2条=主角当场出手（修好机器/拿出实物证据/当众对质）并立刻拿到结果（谁认账、给什么、谁服软）。不要把解决动作塞进第1条、更不要让第2条只剩反派认输离场（那样第二场没戏可写，写手只能让他再回来一次）。
-2. characters 最多 3 人：主角 + 对手 + 1 个必要的人；其余路人只写"有人/围观的人"，不许起名。
+请保留本章核心目标和故事走向，重写一张"更简单、一次能写顺"的任务单（所有人物、物件、地点必须沿用原任务单和设定，禁止凭空换成别的故事）：
+1. must_happen 只保留 2 条，按“先受压、再翻盘”拆成两场：第1条=对手当面发难、把主角逼到墙角（冲突起来，别急着解决）；第2条=主角用本章已有的手艺/线索/证据当场破局并立刻拿到结果（谁认账、得到什么、谁服软）。不要把解决动作塞进第1条、更不要让第2条只剩对手认输离场（那样第二场没戏可写）。
+2. characters 最多 3 人：主角 + 对手 + 1 个必要的人；只能从原任务单和设定里取人名，其余路人只写"有人/围观的人"，不许新起名字。
 3. ends_at 必须与第2条必发生的结果完全一致：写清最后谁拿着关键东西、站在哪里、说什么，不许再转手。
-4. 只保留一个关键物件（如工业券/收音机二选一为主线），不要同时让多件东西在多人手里换。
-5. 允许把 goal 改写成一句直接、当场见效的目标（如“李响当场修好收音机，让赵大柱当众认栽”），不要保留“靠信息差/设局/靠广播”这类弯绕目标；不许新增人物和设定，不许与 must_not 冲突。
-6. 解决问题的手段必须直接、当场见效：修好机器/拿出实物证据/当众对质；不许安排需要复杂算计、信息差、设局、靠一段广播就吓服反派这类站不住的计谋，也不许靠反派突然降智服软收场。
-7. ending_hook 只能写第2条结果画面里的一个动作或一句话（如主角亮出下一件东西/对手脸色变了），不许在结尾再引入新人物、新物件、新场景（如老陈又送来一箱旧货）；hook_to_plant 填 null。
+4. 只保留原任务单里的一个关键物件作为主线，不要同时让多件东西在多人手里换。
+5. 允许把 goal 改写成一句直接、当场见效的目标，但不能改变原任务单的核心事件，也不能引入原任务单没有的人物和物件。
+6. 解决问题的手段必须直接、当场见效，且只能用原任务单已有的线索和道具；不许临时引入无关的机器/物品，更不许换成另一个故事。
+7. ending_hook 只能写第2条结果画面里的一个动作或一句话，不许在结尾再引入新人物、新物件、新场景；hook_to_plant 填 null。
+注意：下面只给格式要求，不含任何剧情范例；不要把“任务单/示例”等词写进正文或字段。
 
 【原任务单】
 {json.dumps(old, ensure_ascii=False)[:2600]}
@@ -335,7 +392,8 @@ def simplify_beat(chapter: int, beat: dict, canon: dict, reject_reason: str = ""
 {{"goal":"一句话核心目标","characters":["人名1","人名2"],"conflict":"核心冲突","emotion":"主情绪","intensity":7,"is_climax":false,"cool_point_type":"反派翻车","info_gap":"","pressure_release":"压3扬7","must_happen":["第1件事（具体动作/结果）","第2件事（最终结果）"],"must_not":["禁写1","禁写2"],"ends_at":"最后停在哪（谁拿着什么/站在哪里）","forbidden_zones":["禁写1"],"hook_to_resolve":null,"hook_resolve_summary":null,"hook_to_plant":null,"ending_hook":"章末钩子"}}
 直接输出 JSON。"""
     try:
-        text = chat(messages=[{"role": "user", "content": prompt}], temperature=0.4, max_tokens=1400, fast=True, role="planner")
+        text = chat(messages=[{"role": "user", "content": prompt}], temperature=0.4, max_tokens=1400, fast=True,
+                    role="planner", stage="simplify")
         if text.startswith("```"):
             text = text.split("\n", 1)[1].rsplit("```", 1)[0].strip()
         new = json.loads(text)
@@ -344,6 +402,18 @@ def simplify_beat(chapter: int, beat: dict, canon: dict, reject_reason: str = ""
     except Exception as _exc:
         _diag.swallow(__name__, _exc)
         new = {}
+    # 防止模型把提示词里的示例人物/剧情当成正文设定照抄：
+    # 简化单的人物只能来自原任务单或本书设定，出现陌生人物就整体弃用，回退到原任务单。
+    try:
+        _old_chars = [str(x).strip() for x in (old.get("characters") or []) if str(x).strip()]
+        _new_chars = [str(x).strip() for x in (new.get("characters") or []) if str(x).strip()]
+        _canon_text = json.dumps(canon, ensure_ascii=False)
+        _aliens = [c for c in _new_chars if c not in _old_chars and c not in _canon_text]
+        if _aliens:
+            print(f"[DIRECTOR] 简化单引入设定外人物 {_aliens}，已弃用并回退原任务单", flush=True)
+            new = {}
+    except Exception as _exc:
+        _diag.swallow(__name__, _exc)
     # 模型输出缺字段时兜底拷贝原任务单，不让简化动作本身把章节搞崩
     for k in ("goal", "characters", "conflict", "emotion", "cool_point_type", "info_gap",
               "pressure_release", "must_happen", "must_not", "ends_at", "forbidden_zones",
@@ -411,6 +481,9 @@ def simplify_beat(chapter: int, beat: dict, canon: dict, reject_reason: str = ""
             new["scenes"] = []
     except Exception:
         new["scenes"] = []
+    # 简化单的 ends_at 已由代码钉死在最后一条 must_happen 上；自检只保留确定性交接互检，
+    # 不再额外调用一次 judge（简化流程本身就是为了在预算内收尾）。
+    new["_self_check"] = {"ok": True, "issues": []}
     return new
 
 
@@ -444,8 +517,8 @@ def audit_beat_consistency(beat: dict, prev_handoff: str = "") -> dict:
 【禁写内容】{"、".join(str(x) for x in (beat.get("forbidden_zones") or [])) or "无"}
 {prev_audit_block}
 只检查这6类硬矛盾：
-1. 关键物品/胜负归属：ends_at 里最后拿着东西、占上风的人，和 must_happen 最后的结果不是同一个人（例：必发生写李响拿到工业券，章末却写赵大柱捏着券走出土屋）。
-2. must_happen 各条互相打架或重复同一动作（例：先写已经修好试音成功，后面又写他重新修一遍；先给券后又要券）。
+1. 关键物品/胜负归属：ends_at 里最后拿着东西、占上风的人，和 must_happen 最后的结果不是同一个人（例：必发生写甲拿到关键物件，章末却写乙拿着它）。
+2. must_happen 各条互相打架或重复同一动作（例：先写已经解决成功，后面又写重新解决一遍）。
 3. must_happen 或 ends_at 里点名的人物不在【出场人物】里。
 4. must_not 禁止的事正好是 must_happen 必须发生的事。
 5. 禁写内容/题材设定与 must_happen 冲突。
@@ -455,7 +528,8 @@ def audit_beat_consistency(beat: dict, prev_handoff: str = "") -> dict:
 {{"ok": true, "issues": []}} 或 {{"ok": false, "issues": ["矛盾点1（写清哪两处冲突、怎么改）", "矛盾点2"]}}
 直接输出 JSON，不要解释。"""
     try:
-        text = chat(messages=[{"role": "user", "content": prompt}], temperature=0.1, max_tokens=400, fast=True, role="judge")
+        text = chat(messages=[{"role": "user", "content": prompt}], temperature=0.1, max_tokens=400, fast=True,
+                    role="judge", stage="audit")
         if text.startswith("```"):
             text = text.split("\n", 1)[1].rsplit("```", 1)[0].strip()
         r = json.loads(text)
@@ -654,7 +728,8 @@ def generate_scenes(beat: dict) -> list:
 7. 只在【出场人物】名单内选人；需要背景路人时写"有人/人影"，绝不给路人起名字。
 8. 直接输出 JSON 数组，不要解释。"""
     try:
-        text = chat(messages=[{"role": "user", "content": prompt}], temperature=0.6, max_tokens=900, fast=True, role="planner")
+        text = chat(messages=[{"role": "user", "content": prompt}], temperature=0.6, max_tokens=900, fast=True,
+                    role="planner", stage="scenes")
         if text.startswith("```"):
             text = text.split("\n", 1)[1].rsplit("```", 1)[0].strip()
         scenes = json.loads(text)

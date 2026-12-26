@@ -46,7 +46,8 @@ def _retry_empty_extraction(draft: str, stop_check=None) -> dict:
     try:
         raw = chat(messages=[{"role": "user", "content": prompt}],
                    temperature=0.2, max_tokens=1200, fast=True,
-                   stop_check=stop_check, role="judge")
+                   stop_check=stop_check, role="judge",
+                   stage="postprocess_retry")
         r = _oc.extract_json(raw)
         return r if isinstance(r, dict) else {}
     except Exception as _exc:
@@ -54,7 +55,7 @@ def _retry_empty_extraction(draft: str, stop_check=None) -> dict:
         return {}
 
 
-def postprocess_chapter(draft: str, brief: str, beat: dict, words_min: int = 0, words_max: int = 99999, stop_check=None, forbidden_words: str = "", must_include: str = "") -> dict:
+def postprocess_chapter(draft: str, brief: str, beat: dict, words_min: int = 0, words_max: int = 99999, stop_check=None, forbidden_words: str = "") -> dict:
     """一次调用输出所有需要的结构化结果，省 3 次 LLM 往返"""
 
     # ===== 自动检查：有没有出现禁止词汇 =====
@@ -64,12 +65,6 @@ def postprocess_chapter(draft: str, brief: str, beat: dict, words_min: int = 0, 
         for word in words:
             if word in draft:
                 violations.append(word)
-
-    # ===== 自动检查：必须包含元素命中情况（只统计提示，不阻断、不触发重写） =====
-    missing_must = []
-    if must_include:
-        must_words = [w.strip() for w in must_include.split(",") if w.strip()]
-        missing_must = [w for w in must_words if w not in draft]
 
     if violations:
         # 有违反！返回一个特殊的结果，让engine知道要重写
@@ -86,7 +81,6 @@ def postprocess_chapter(draft: str, brief: str, beat: dict, words_min: int = 0, 
             "emotion_intensity": 5,
             "review_score": 0,
             "violations": violations,  # 标记有违反
-            "missing_must": missing_must,
             "draft": draft
         }
 
@@ -182,8 +176,23 @@ resolved_foreshadows 必须包含要回收的伏笔摘要；new_foreshadows 必�
     "outline_alignment": 1-10
   }},
   "overall_score": 1-10,
-  "next_chapter_hint": "下一章写什么"
+  "next_chapter_hint": "下一章写什么",
+  "reader": {{
+    "hook": 1-10, "payoff": 1-10, "desire": 1-10, "scene_flow": 1-10,
+    "conflict_resolution": 1-10, "coherence": 1-10, "prose": 1-10, "continuity": 1-10,
+    "contradiction": false, "worst_quote": "最出戏的一句原文", "note": "一句话挑刺"
+  }},
+  "fact_contradictions": ["与给定梗概/设定明显矛盾的事实，没有就空数组"]
 }}
+
+【读者模拟 reader（与上面 22 维编辑评分分开，用挑剔付费读者视角，1–10，可用小数）】
+- hook 开场吸引力；payoff 本章实质进展/反转；desire 想不想点下一章
+- scene_flow 换场有没有过渡（是否突然跳到另一个地方）；conflict_resolution 冲突有没有推进或合理收束
+- coherence 因果和人物行为讲不讲得通；prose 是否干净顺口（有没有重复说两遍/车轱辘话）
+- continuity 称谓/时间/地点/物件是否前后一致
+- contradiction：正文有明确前后硬矛盾才填 true（物件归属/人物进退场/时间地点这类一眼能指出），文笔问题填 false
+- worst_quote 最出戏的一处原文原句（≤35字），note 一句话挑刺
+【事实核对】fact_contradictions 只列正文与上面【章节梗概/任务书】明确冲突的事实，没有就 []，不要编。
 
 二十二维评分说明（10=最好，1=最差）：
 核心维度（必须≥8分）：
@@ -222,7 +231,7 @@ resolved_foreshadows 必须包含要回收的伏笔摘要；new_foreshadows 必�
     text = chat(
         messages=[{"role": "user", "content": prompt}],
         temperature=0.3, max_tokens=2000, fast=True,
-        stop_check=stop_check, role="judge",
+        stop_check=stop_check, role="judge", stage="postprocess",
     )
     result = _oc.extract_json(text)
     if result is None:
@@ -231,7 +240,7 @@ resolved_foreshadows 必须包含要回收的伏笔摘要；new_foreshadows 必�
             fix = chat(messages=[{"role": "user", "content":
                        "下面这段本该是 JSON，但格式坏了。请只输出修正后的合法 JSON，"
                        "字段结构保持不变，不要解释、不要围栏：\n" + (text or "")[:1500]}],
-                       temperature=0.1, max_tokens=2000, fast=True, role="judge")
+                       temperature=0.1, max_tokens=2000, fast=True, role="judge", stage="json_fix")
             result = _oc.extract_json(fix)
         except Exception:
             result = None
@@ -283,6 +292,27 @@ resolved_foreshadows 必须包含要回收的伏笔摘要；new_foreshadows 必�
     if not result["must_cover_check"].get("missing") and isinstance(result.get("missing_nodes"), list):
         result["must_cover_check"]["missing"] = result["missing_nodes"]
 
+    # ===== 合并后的读者打分 + 事实矛盾：复用本次主调用结果，省掉整章读者打分与事实核验两次请求 =====
+    _rd = result.get("reader")
+    if isinstance(_rd, str):
+        try:
+            _rd = _oc.extract_json(_rd)
+        except Exception:
+            _rd = None
+    if isinstance(_rd, dict):
+        result["reader_check"] = _rd
+    # 无论 reader 是否返回，writer/后处理主调用覆盖的正文都记下来，供引擎判断能否直接复用
+    result["_checked_draft"] = str(result.get("draft") or draft)
+
+    _fc = result.get("fact_contradictions")
+    if isinstance(_fc, str):
+        _fc = [x.strip() for x in re.split(r"[\n；;]+", _fc) if x.strip()]
+    if isinstance(_fc, list):
+        for _item in _fc[:3]:
+            _txt_fc = str(_item or "").strip()
+            if _txt_fc and "无矛盾" not in _txt_fc:
+                result["critical"].append(f"矛盾：{_txt_fc[:100]}")
+
     # 标题兜底：如果标题是空的或者是"第X章"，重新生成
     result.setdefault("ai_score", ai)
     title = (result.get("title") or "").strip()
@@ -295,7 +325,7 @@ resolved_foreshadows 必须包含要回收的伏笔摘要；new_foreshadows 必�
 
 直接输出标题，不要解释。"""
             new_title = chat(messages=[{"role": "user", "content": title_prompt}],
-                           temperature=0.5, max_tokens=50, fast=True, role="judge").strip()
+                           temperature=0.5, max_tokens=50, fast=True, role="judge", stage="title").strip()
             # 只收像标题的：短、无 JSON 残留、不是"第X章"
             if (new_title and len(new_title) <= 20 and "{" not in new_title
                     and '"' not in new_title and "：" not in new_title
@@ -329,35 +359,13 @@ resolved_foreshadows 必须包含要回收的伏笔摘要；new_foreshadows 必�
     if found_forbidden:
         result["critical"].append(f"出现禁写内容：{', '.join(found_forbidden[:3])}")
 
-    # must_include命中检查：本章未覆盖的核心元素加入critical（仅提示，不阻断）
-    if missing_must:
-        result["critical"].append(f"本章未贴近核心元素：{', '.join(missing_must[:3])}，下一章注意补回题材方向")
-    result["missing_must"] = missing_must
-
     # 量化检查：自动计算，不用LLM
     quant_check = quantitative_check(draft, words_min, words_max)
     result["quantitative"] = quant_check
     if quant_check["issues"]:
         result["critical"].extend(quant_check["issues"])
 
-    # Post-generation verification：对比事实库，标记矛盾
-    try:
-        from engine.llm import chat_stream as chat2
-        verify_prompt = f"""检查以下章节是否与已有事实矛盾：
-
-【本章内容】
-{draft[:1000]}
-
-【已有事实（从项目设定提取）】
-{brief[:500]}
-
-如果有矛盾，列出矛盾点；如果没有，返回"无矛盾"。
-直接输出矛盾列表，不要解释。"""
-        contradictions = chat2(messages=[{"role": "user", "content": verify_prompt}], temperature=0.2, max_tokens=200, fast=True)
-        if "无矛盾" not in contradictions:
-            result["critical"].append(f"矛盾：{contradictions[:100]}")
-    except Exception as _exc:
-        _diag.swallow(__name__, _exc)
+    # 事实核验已并入上面的主调用 fact_contradictions，不再单独发一次整章请求。
 
     # ===== 提取全空兜底重试：小模型偶发把人物/事件/伏笔全部返回空（实测 v5 第1章），只重提取一次 =====
     _empty_ext = not (result.get("characters") or result.get("events")
@@ -377,6 +385,8 @@ resolved_foreshadows 必须包含要回收的伏笔摘要；new_foreshadows 必�
     result, _rep = reflector.normalize_pp(result)
     if _rep.get("dropped") or _rep.get("clamped"):
         print(f"[reflector] 后处理整形：丢弃 {_rep.get('dropped', 0)} 项，钳制 {_rep.get('clamped', 0)} 项")
+    result["_checked_draft"] = str(result.get("draft") or draft)
+    # 读者字段单独保存（reflector 可能不认识它，但原始 dict 仍保留）
 
     # 打印审查结果
     if result.get("critical"):

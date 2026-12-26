@@ -181,6 +181,33 @@ function esc(s) {
 }
 
 // 统一请求封装：非 2xx 会抛错，调用方统一 toast 提示
+let _projectGoneHandled = false;
+function stopProjectPolling() {
+  if (window._feedbackInterval) { clearInterval(window._feedbackInterval); window._feedbackInterval = null; }
+  if (window._es) { try { window._es.close(); } catch (e) {} window._es = null; }
+}
+// 旧页面/手机端可能还停在已被删除的书上：不要继续轮询，也不要反复弹框，
+// 统一清掉当前项目并回书架（只提示一次）。
+async function handleProjectGone(msg) {
+  if (_projectGoneHandled) return;
+  _projectGoneHandled = true;
+  stopProjectPolling();
+  currentProject = '';
+  localStorage.removeItem('current_project');
+  try {
+    if (document.getElementById('page-projects')) showPage('projects');
+    await loadProjects();
+  } catch (e) {}
+  toast(msg || '这本书已被删除，已返回书架', 'warn');
+  setTimeout(() => { _projectGoneHandled = false; }, 800);
+}
+function _isCurrentProjectPath(path) {
+  try {
+    const decoded = decodeURIComponent(String(path || ''));
+    const escName = String(currentProject).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp('^/api/(?:projects|get_feedback|clear_feedback|get_modify_log)/' + escName + '(?:/|\\?|$)').test(decoded);
+  } catch (e) { return false; }
+}
 async function api(path, options = {}) {
   const opts = Object.assign({}, options);
   opts.headers = Object.assign({ 'Content-Type': 'application/json' }, options.headers || {});
@@ -192,6 +219,10 @@ async function api(path, options = {}) {
     if (typeof msg !== 'string') msg = JSON.stringify(msg);
     const err = new Error(msg);
     err.status = res.status;
+    if ((res.status === 404 || res.status === 410) && currentProject && _isCurrentProjectPath(path) && /不存在|删除/.test(msg)) {
+      err.projectGone = true;
+      handleProjectGone('这本书已被删除，已返回书架');
+    }
     throw err;
   }
   return data;
@@ -456,6 +487,12 @@ function showPage(name, ev) {
 async function loadProjects() {
   const r = await fetch('/api/projects');
   const projects = await r.json();
+  if (!Array.isArray(projects)) return;
+  // 上次选中的项目已经被删了：清掉旧指针并回书架，避免旧页面一直拿旧名字轮询 404
+  if (currentProject && !projects.some(p => p.name === currentProject)) {
+    await handleProjectGone('这本书已经不在书架里了，已返回书架');
+    return;
+  }
   // 把书名存到localStorage
   projects.forEach(p => {
     if (p.title) localStorage.setItem('title_' + p.name, p.title);
@@ -510,6 +547,9 @@ async function openProject(name, navigate = true) {
   }
   currentProject = name;
   localStorage.setItem('current_project', name);
+  _projectGoneHandled = false;
+  window._settingsLoadedFor = '';
+  if (window._feedbackInterval) { clearInterval(window._feedbackInterval); window._feedbackInterval = null; }
   // 清空速度/时间相关变量
   window._chapterStart = null;
   window._lastChapter = null;
@@ -520,10 +560,11 @@ async function openProject(name, navigate = true) {
   document.getElementById('setupTitle').textContent = '设定：' + bookTitle;
   if (document.getElementById('projectNameSidebar')) document.getElementById('projectNameSidebar').textContent = bookTitle;
   if (document.getElementById('projectNameTopbar')) document.getElementById('projectNameTopbar').textContent = bookTitle;
+  // showPage('setup') 内部会调用 loadSettings()，不要再重复发一次请求
   if (navigate) showPage('setup');
+  else loadSettings();
   
   // 加载所有数据
-  loadSettings();
   loadChatHistory();
   loadRewriteChapterList();
   loadExportChapterList();
@@ -582,6 +623,7 @@ async function deleteProject(name) {
       if (currentProject === name) {
         currentProject = '';
         localStorage.removeItem('current_project');
+        stopProjectPolling();
       }
       loadProjects();
       toast('已删除');
@@ -611,10 +653,7 @@ async function clearAllProjects() {
       });
       currentProject = '';
       currentReadBook = '';
-      if (window._es) {
-        try { window._es.close(); } catch (e) {}
-        window._es = null;
-      }
+      stopProjectPolling();
       await loadProjects();
       if (document.getElementById('page-read').classList.contains('active')) await loadRead();
       toast('书架已清空');
@@ -958,33 +997,60 @@ function stopProject(name) {
 }
 
 async function startGen() {
+  if (!currentProject) {
+    toast('先在书架选一本书', 'err');
+    if (document.getElementById('page-projects')) showPage('projects');
+    return;
+  }
+  // 开写前先把页面上的设定（包括 AI 一键生成自动填好的“主角名”）落盘，
+  // 否则后端校验读到的还是旧的/空的 canon.json，就会出现“明明填了主角名，却说没填”。
+  try {
+    const saved = await saveSettings({ silent: true, throwOnError: true });
+    if (!saved) return;
+  } catch (e) {
+    if (e && e.projectGone) return;
+    await myAlert('设定还没保存成功：' + (e.message || e) + '\n\n还没开始生成，请重试一次。', '没能开始');
+    return;
+  }
   // 优先从后端读真实 total_chapters，输入框只是 fallback
   let total = 100;
   try {
-    const pr = await (await fetch('/api/projects/' + encodeURIComponent(currentProject) + '/progress')).json();
+    const pr = await api('/api/projects/' + encodeURIComponent(currentProject) + '/progress');
     if (pr.total_chapters) total = pr.total_chapters;
-  } catch(e) {}
+  } catch(e) { if (e && e.projectGone) return; }
   const wordsFixed = parseInt(document.getElementById('sWords')?.value) || 2000;
-  // 自动读取当前进度，从下一章开始
-  let startCh = 1;
+  // 起始章完全交给后端按“已落库章节”自动判断：从第一处缺章/未写完的章接着写，
+  // 已有章节由引擎跳过保留，不再弹续写确认框、也不再按进度指针+1跳章。
+  let sr;
   try {
-    const p = await (await fetch('/api/projects/' + encodeURIComponent(currentProject) + '/progress')).json();
-    startCh = (p.current_chapter || 0) + 1;
-    if (startCh > 1 && !(await uiConfirm('《' + currentProject + '》已经写了 ' + (startCh - 1) + ' 章。\n\n这次会从第 ' + startCh + ' 章开始续写，前面的章节不会动。\n\n如果你想要一本全新的书，请先返回书架点「新建项目」。',
-        { title: '续写确认', okText: '从第 ' + startCh + ' 章继续', cancelText: '先不写了' }))) {
-      return;
-    }
-    toast('从第' + startCh + '章继续，目标' + total + '章');
-  } catch(e) {}
-  const sr = await fetch('/api/generate/start', {
-    method: 'POST', headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({project_name: currentProject, total_chapters: total, words_per: wordsFixed, start_chapter: startCh})
-  });
-  if (sr.status === 409) {
-    const j = await sr.json().catch(() => ({}));
-    await myAlert(j.detail || '这本书已有正文，不能从旧章节开跑。', '停一下');
+    sr = await fetch('/api/generate/start', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({project_name: currentProject, total_chapters: total, words_per: wordsFixed, start_chapter: 0})
+    });
+  } catch (e) {
+    toast('开始失败：' + e.message, 'err');
     return;
   }
+  if (sr.status === 404 || sr.status === 410) {
+    await handleProjectGone('这本书已被删除，已返回书架');
+    return;
+  }
+  let j = {};
+  try { j = await sr.json(); } catch (e) {}
+  if (!sr.ok) {
+    const d = typeof j.detail === 'string' ? j.detail : (j.error || '');
+    if (sr.status === 409) {
+      await myAlert(d || '这本书当前还不能生成，请检查设定。', '停一下');
+    } else {
+      toast(d || ('开始失败（' + sr.status + '）'), 'err');
+    }
+    return;
+  }
+  if (j.status === 'already_completed') {
+    await myAlert(j.message || '全书章节已经齐全，不需要继续生成。', '已经写完');
+    return;
+  }
+  if (j.start_chapter) toast('自动接着第' + j.start_chapter + '章继续写，已写章节会自动跳过');
   showPage('console');
 }
 
@@ -1048,7 +1114,16 @@ async function drawWordChart() {
 
 async function loadFeedback() {
   if (!currentProject) return;
-  const r = await (await fetch('/api/get_feedback/' + encodeURIComponent(currentProject))).json();
+  let r;
+  try {
+    const resp = await fetch('/api/get_feedback/' + encodeURIComponent(currentProject));
+    if (resp.status === 404 || resp.status === 410) {
+      handleProjectGone('这本书已被删除，已返回书架');
+      return;
+    }
+    if (!resp.ok) return;
+    r = await resp.json();
+  } catch (e) { return; }
   const box = document.getElementById('feedbackBox');
   if (!box) return;
   // 把feedback存到全局变量里，方便按钮调用
@@ -1223,11 +1298,15 @@ function loadConsole() {
           const msg = log.message || '';
           return !(msg.includes('已写') && msg.includes('字'));
         });
-        // 只显示最近 20 条重要的
-        const recent = filtered.slice(-20);
+        // 接口按时间倒序返回：取最新 20 条后反转成正序（旧→新），避免日志倒着排、新旧混在一起
+        const recent = filtered.slice(0, 20).reverse();
         let html = '';
+        let prevKey = '';
         recent.forEach(log => {
           const msg = log.message || '';
+          const key = String(msg).replace(/\s+/g, '');
+          if (key && key === prevKey) return;
+          prevKey = key;
           const type = log.stage || 'step';
           const icons = {
             step: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8aae3c" stroke-width="2" style="display:inline;vertical-align:middle;margin-right:4px"><circle cx="12" cy="12" r="3"/></svg>',
@@ -1238,7 +1317,7 @@ function loadConsole() {
             status: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8aae3c" stroke-width="2" style="display:inline;vertical-align:middle;margin-right:4px"><polygon points="5,3 19,12 5,21"/></svg>',
           };
           const icon = icons[type] || icons.step;
-          html += `<div class="log-line log-step">${icon}${esc(msg)}</div>`;
+          html += `<div class="log-line log-step" data-msg="${esc(msg)}">${icon}${esc(msg)}</div>`;
         });
         logBox.innerHTML = html;
       } else {
@@ -1273,8 +1352,14 @@ function loadConsole() {
       .then(r => r.json())
       .then(p => {
         const progressText = document.getElementById('progressText');
-        if (progressText && p.current_chapter) {
-          progressText.textContent = `第 ${p.current_chapter} 章 / 共 ${p.total_chapters} 章`;
+        const progressBar = document.getElementById('progressBar');
+        const doneN = Number(p.written_chapters || 0);
+        const totalN = Number(p.total_chapters || 100);
+        if (progressBar) progressBar.style.width = Math.round(doneN / Math.max(1, totalN) * 100) + '%';
+        if (progressText) {
+          progressText.textContent = (p.status === 'running')
+            ? `正在写第 ${p.current_chapter || 1} 章 · 已落库 ${doneN} / ${totalN} 章`
+            : `已落库 ${doneN} 章 / 共 ${totalN} 章`;
         }
       })
       .catch(() => {});
@@ -1307,9 +1392,11 @@ function loadConsole() {
         // 从后端拿最新total_chapters
         fetch(`/api/projects/${currentProject}/progress`).then(r=>r.json()).then(pr=>{
           const total = pr.total_chapters || 100;
-          const pct = Math.round(data.chapter / total * 100);
+          const savedN = Number(pr.written_chapters || 0);
+          const pct = Math.round(savedN / Math.max(1, total) * 100);
           if (progressBar) progressBar.style.width = pct + '%';
-          if (progressText) progressText.textContent = `第 ${data.chapter} 章 / 共 ${total} 章`;
+          const _tk = pr.token_usage && pr.token_usage.total_tokens ? ` · 累计 Token ${pr.token_usage.total_tokens}` : '';
+          if (progressText) progressText.textContent = `正在写第 ${data.chapter} 章 · 已落库 ${savedN} / ${total} 章${_tk}`;
           // 计算预计剩余时间（用已完成章节的平均时间）
           if (window._chapterTimes && window._chapterTimes.length >= 2) {
             const avgTime = window._chapterTimes.reduce((a,b)=>a+b, 0) / window._chapterTimes.length;
@@ -1373,9 +1460,17 @@ function loadConsole() {
         window._speedHistory = [];
       }
       if (logBox) {
+        // 实时消息与上一条完全相同（例如历史里刚加载过）就跳过，避免重复刷屏
+        const liveMsg = data.msg || data.message || data.error || '';
+        if (data.type !== 'writing' && liveMsg) {
+          const last = logBox.lastElementChild;
+          const lastMsg = last && last.dataset ? (last.dataset.msg || '') : '';
+          if (lastMsg && lastMsg.trim() === liveMsg.trim()) return;
+        }
         const div = document.createElement('div');
         div.className = 'log-line log-' + (data.type || data.stage || 'step');
         if (data.chapter) div.dataset.ch = data.chapter;
+        if (liveMsg) div.dataset.msg = liveMsg;
         
         // 根据 type 自动显示 SVG 图标
         const icons = {
@@ -1623,6 +1718,15 @@ function readerBack() {
   if (shell.dataset.view === 'read') { shell.dataset.view = 'toc'; return; }
   if (shell.dataset.view === 'toc') { _setReaderFull(false); loadRead(); return; }
   _setReaderFull(false);
+  loadRead();
+}
+
+// 手机端阅读页左上角 ←：直接回书架（电脑端该按钮隐藏，仍用目录栏返回）
+function readerBackToShelf() {
+  const shell = _readerShell();
+  if (shell) shell.classList.remove('toc-open');
+  _setReaderFull(false);
+  currentChapter = 0;
   loadRead();
 }
 
@@ -2146,7 +2250,7 @@ async function editCharacter(cid) {
     
     <div style="display:flex;gap:8px;justify-content:flex-end">
       <button id="editCancel" style="padding:8px 16px;background:transparent;border:1px solid var(--border);border-radius:8px;color:var(--text-dim);cursor:pointer;font-size:13px">取消</button>
-      <button id="editSave" style="padding:8px 16px;background:var(--accent);border:none;border-radius:8px;color:white;cursor:pointer;font-size:13px">保存</button>
+      <button id="editSave" style="padding:8px 16px;background:var(--accent);border:none;border-radius:8px;color:#0b1008;cursor:pointer;font-size:13px">保存</button>
     </div>
   `;
   
@@ -2371,7 +2475,7 @@ async function loadForeshadows() {
       <div>第${f.plant_chapter}章埋${f.resolve_chapter ? ' → 第' + f.resolve_chapter + '章收' : ''}</div>
       <div style="margin-top:4px;color:var(--text)">${f.plant_summary}</div>
       ${f.resolve_summary ? `<div style="margin-top:4px;color:var(--text-dim);font-size:12px">回收：${f.resolve_summary}</div>` : ''}
-      ${canResolve ? `<button onclick="resolveForeshadow(${f.id})" style="margin-top:6px;padding:4px 8px;font-size:11px;background:var(--accent);border:none;border-radius:4px;color:white;cursor:pointer">手动回收</button>` : ''}
+      ${canResolve ? `<button onclick="resolveForeshadow(${f.id})" style="margin-top:6px;padding:4px 8px;font-size:11px;background:var(--accent);border:none;border-radius:4px;color:#0b1008;cursor:pointer">手动回收</button>` : ''}
     </div>
   `).join('') : '<p style="color:var(--text-dim);font-size:13px">无</p>';
 
@@ -2384,7 +2488,7 @@ async function loadForeshadows() {
 
   document.getElementById('fsList').innerHTML = `
     <div style="margin-bottom:12px">
-      <button onclick="addForeshadow()" style="padding:8px 16px;background:var(--accent);border:none;border-radius:6px;color:white;cursor:pointer;font-size:13px">+ 手动加伏笔</button>
+      <button onclick="addForeshadow()" style="padding:8px 16px;background:var(--accent);border:none;border-radius:6px;color:#0b1008;cursor:pointer;font-size:13px">+ 手动加伏笔</button>
     </div>
     <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px">
       <div>
@@ -3733,25 +3837,53 @@ async function refreshBookHint() {
   try {
     const d = await (await fetch('/api/projects/' + encodeURIComponent(currentProject) + '/chapters')).json();
     const list = d.chapters || [];
-    const maxCh = list.reduce((m, c) => Math.max(m, c.num || c.chapter || 0), 0);
-    if (!list.length) {
+    const nums = list.map(c => Number(c.num || c.chapter) || 0).filter(n => n > 0).sort((a, b) => a - b);
+    if (!nums.length) {
       el.innerHTML = '这是新书，还没有正文。点「开始生成」会从第 1 章开始写。';
     } else {
-      el.innerHTML = '这本书已写 <b>' + list.length + '</b> 章（最新第 ' + maxCh +
-        ' 章）。点「开始生成」会从第 ' + (maxCh + 1) + ' 章续写，前面的章节不会被改动。';
+      // 按实际落库章节算缺章：已有 2、5、6 时不能骗你说“最新第6章，从第7章续写”
+      const set = new Set(nums);
+      let firstMissing = 1;
+      while (set.has(firstMissing)) firstMissing++;
+      const shown = nums.length > 8 ? nums.slice(0, 8).join('、') + '…' : nums.join('、');
+      const contiguous = firstMissing > nums[nums.length - 1];
+      el.innerHTML = '这本书已落库 <b>' + nums.length + '</b> 章（第 ' + shown + ' 章）。' +
+        (contiguous
+          ? '点「开始生成」会自动从第 ' + firstMissing + ' 章继续写，前面的章节不会被改动。'
+          : '点「开始生成」会自动补写第 ' + firstMissing + ' 章（按缺章顺序补齐），已有章节不会被改动。');
     }
   } catch (e) { el.textContent = ''; }
 }
 
 async function loadSettings() {
   if (!currentProject) return;
+  const proj = currentProject;
+  const task = _loadSettingsFor(proj);
+  window._settingsLoadPromise = task;
+  try { await task; }
+  finally { if (window._settingsLoadPromise === task) window._settingsLoadPromise = null; }
+}
+
+async function _loadSettingsFor(proj) {
   refreshBookHint();
   // 加载题材列表
   try {
     const g = await (await fetch('/api/genres')).json();
-    document.getElementById('sGenre').innerHTML = '<option>自动</option>' + g.genres.map(x => `<option>${esc(x)}</option>`).join('');
+    const gsel = document.getElementById('sGenre');
+    if (gsel && g && g.genres) gsel.innerHTML = '<option>自动</option>' + g.genres.map(x => `<option>${esc(x)}</option>`).join('');
   } catch(e) {}
-  const s = await (await fetch('/api/projects/' + encodeURIComponent(currentProject) + '/settings')).json();
+  let s = null;
+  try {
+    const r = await fetch('/api/projects/' + encodeURIComponent(proj) + '/settings');
+    if (r.status === 404 || r.status === 410) {
+      if (proj === currentProject) handleProjectGone('这本书已被删除，已返回书架');
+      return;
+    }
+    if (!r.ok) return;
+    s = await r.json();
+  } catch (e) { return; }
+  if (!s || proj !== currentProject) return;
+  window._settingsLoadedFor = proj;
   document.getElementById('sTitle').value = s.title || '';
   if (document.getElementById('sTags')) document.getElementById('sTags').value = s.tags || '';
   if (document.getElementById('sIntro')) document.getElementById('sIntro').value = s.intro || '';
@@ -3796,8 +3928,122 @@ async function loadSettings() {
   if (sCo) {
     sCo.value = s.chapter_outline || '';
   }
+  // 参考小说状态与当前参考方式
+  renderReference(s.reference || { exists: false, mode: s.reference_mode || 'style' });
   // 加载版本历史
   loadEditHistory();
+}
+
+// ===== 参考小说（上传 TXT/MD，按方式参考写作）=====
+window._refInfo = { exists: false, mode: 'style' };
+
+function renderReference(ref) {
+  const info = Object.assign({ exists: false, mode: 'style' }, ref || {});
+  if (!info.exists) info.mode = info.mode || 'style';
+  window._refInfo = info;
+  const status = document.getElementById('sRefStatus');
+  const btn = document.getElementById('sRefUploadBtn');
+  const del = document.getElementById('sRefDelBtn');
+  const sel = document.getElementById('sRefMode');
+  if (sel && info.mode) {
+    const hasOpt = [...sel.options].some(o => o.value === info.mode);
+    if (hasOpt) sel.value = info.mode;
+    else if (!info.exists) sel.value = 'style';
+  }
+  if (btn) btn.textContent = info.exists ? '更换参考' : '上传参考小说';
+  if (del) del.style.display = info.exists ? '' : 'none';
+  if (status) {
+    if (info.exists) {
+      const chars = Number(info.chars || 0);
+      const cText = chars >= 10000 ? (chars / 10000).toFixed(1) + '万字' : chars + '字';
+      status.textContent = `已上传：${info.filename || '参考小说'} · ${cText} · ${Number(info.chapters || 0)} 章`;
+      status.classList.add('ok');
+    } else {
+      status.textContent = '未上传参考小说（支持 TXT / MD，最多 20MB）';
+      status.classList.remove('ok');
+    }
+  }
+}
+
+async function uploadReference(input) {
+  const f = input && input.files && input.files[0];
+  if (!f) return;
+  const proj = currentProject || window._settingsLoadedFor || '';
+  if (!proj) { input.value = ''; toast('先选一本书', 'err'); return; }
+  if (!/\.(txt|md|markdown)$/i.test(f.name || '')) {
+    input.value = '';
+    toast('只支持 TXT 或 MD 文件', 'err');
+    return;
+  }
+  if (f.size > 20 * 1024 * 1024) {
+    input.value = '';
+    toast('文件超过 20MB，请分卷后再传', 'err');
+    return;
+  }
+  const keyBefore = document.getElementById('sRefMode')?.value || 'style';
+  const status = document.getElementById('sRefStatus');
+  const btn = document.getElementById('sRefUploadBtn');
+  const oldText = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = '上传解析中…'; }
+  if (status) { status.textContent = '上传解析中…'; status.classList.remove('ok'); }
+  try {
+    const fd = new FormData();
+    fd.append('file', f);
+    const resp = await fetch('/api/projects/' + encodeURIComponent(proj) + '/reference', { method: 'POST', body: fd, cache: 'no-store' });
+    const r = await resp.json().catch(() => ({}));
+    if (resp.status === 404 || resp.status === 410) {
+      const msg = r.detail || r.error || '';
+      if (/不存在|删除|已被/.test(msg)) {
+        if (proj === (currentProject || window._settingsLoadedFor || '')) await handleProjectGone(msg || '这本书已被删除，已返回书架');
+        return;
+      }
+      throw new Error('后端还没加载参考小说功能，请先到「工具 → 重启后端」再试');
+    }
+    if (resp.status === 405) {
+      throw new Error('后端还是旧版本，请先到「工具 → 重启后端」再上传');
+    }
+    if (!resp.ok) throw new Error(r.detail || r.error || ('HTTP ' + resp.status));
+    if (proj !== (currentProject || window._settingsLoadedFor || '')) return;
+    const ref = Object.assign({ exists: true }, r.reference || {});
+    // 刚选好的参考方式别被上传接口的默认值冲掉
+    if (keyBefore) ref.mode = keyBefore;
+    renderReference(ref);
+    toast('参考小说已解析：' + Number(ref.chapters || 1) + ' 章');
+  } catch (e) {
+    if (status) status.textContent = '上传失败：' + (e.message || e);
+    toast('上传失败：' + (e.message || e), 'err');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = oldText || '上传参考小说'; }
+    if (input) input.value = '';
+  }
+}
+
+async function deleteReference() {
+  if (!currentProject) return;
+  const proj = currentProject;
+  const ok = await uiConfirm('删除已上传的参考小说？已经生成的大纲和章节不会受影响。', {
+    title: '删除参考小说', okText: '删除', cancelText: '取消', danger: true
+  });
+  if (!ok) return;
+  const keyBefore = document.getElementById('sRefMode')?.value || 'style';
+  try {
+    const resp = await fetch('/api/projects/' + encodeURIComponent(proj) + '/reference', { method: 'DELETE' });
+    const r = await resp.json().catch(() => ({}));
+    if (resp.status === 404 || resp.status === 410) {
+      const msg = r.detail || r.error || '';
+      if (/不存在|删除|已被/.test(msg)) {
+        if (proj === currentProject) await handleProjectGone(msg || '这本书已被删除，已返回书架');
+        return;
+      }
+      throw new Error('后端还没加载参考小说功能，请先到「工具 → 重启后端」再试');
+    }
+    if (!resp.ok) throw new Error(r.detail || r.error || ('HTTP ' + resp.status));
+    if (proj !== currentProject) return;
+    renderReference({ exists: false, mode: keyBefore });
+    toast('参考小说已删除');
+  } catch (e) {
+    toast('删除失败：' + (e.message || e), 'err');
+  }
 }
 
 async function loadEditHistory() {
@@ -4507,8 +4753,23 @@ async function runSensitiveCheck() {
   if (!list.length) { out.textContent = '通过：没有发现敏感词'; return; }
   out.textContent = `发现 ${list.length} 个：\n` + list.map(w => `· 「${w.word}」出现 ${w.count} 次`).join('\n');
 }
-async function saveSettings() {
-  if (!currentProject) return toast('先选一本书');
+async function saveSettings(opt = {}) {
+  const silent = !!opt.silent;
+  if (!currentProject) {
+    if (!silent) toast('先选一本书');
+    if (opt.throwOnError) throw new Error('还没选书');
+    return false;
+  }
+  // 等设定加载完再读输入框：刚打开页面就点“开始生成/保存”时，避免把还没加载的空表单写回后端
+  if (window._settingsLoadPromise) { try { await window._settingsLoadPromise; } catch (e) {} }
+  if (!currentProject) return false;
+  // 设定还没成功加载过就不要提交：否则空输入框会把后端已有设定（主角名/世界观等）冲掉
+  if (window._settingsLoadedFor !== currentProject) {
+    const msg = '设定还没加载出来，先刷新页面再试';
+    if (!silent) toast(msg, 'err');
+    if (opt.throwOnError) throw new Error(msg);
+    return false;
+  }
   const v = id => { const el = document.getElementById(id); return el ? el.value : undefined; };
   const fields = {
     title: 'sTitle', tags: 'sTags', intro: 'sIntro', style: 'sStyle', genre: 'sGenre',
@@ -4519,7 +4780,7 @@ async function saveSettings() {
     chapter_outline: 'sChapterOutline', phases: 'sPhases',
     must_include: 'sMustInclude', forbidden_words: 'sForbiddenWords',
     era: 'sEra', era_year: 'sEraYear', tech_level: 'sTechLevel',
-    style_anchors: 'sStyleAnchors', taboos: 'sTaboos'
+    style_anchors: 'sStyleAnchors', taboos: 'sTaboos', reference_mode: 'sRefMode'
   };
   const payload = {};
   Object.keys(fields).forEach(k => { const x = v(fields[k]); if (x !== undefined) payload[k] = x; });
@@ -4533,57 +4794,80 @@ async function saveSettings() {
   const btn = document.querySelector('[onclick="saveSettings()"]');
   const oldText = btn ? btn.textContent : '';
   if (btn) { btn.disabled = true; btn.classList.add('loading'); btn.textContent = '保存中…'; }
-  let r = null;
+  let r = null, lastErr = null;
   try {
-    r = await api(url, { method: 'POST', body: JSON.stringify(payload) });
-  } catch (e) {
-    if (e.status === 409 && payload.title) {
-      const ok = await uiConfirm(e.message + '\n\n这不是在新建书，是给同一本书改名。改完设定会和旧正文对不上，你想怎么处理？', {
-        title: '改名还是另存新书？', okText: '只改这本书', cancelText: '另存为新书'
-      });
-      if (ok) {
-        try {
-          r = await api(url, { method: 'POST', body: JSON.stringify(Object.assign({}, payload, { force: true })) });
-        } catch (e2) { toast('保存失败：' + e2.message, 'err'); }
-      } else {
-        const nn = await uiPrompt('给这本新书起个项目名（字母 / 数字 / 中文）', '', {
-          title: '另存为新书', placeholder: '例如：上古-弑神者'
+    try {
+      r = await api(url, { method: 'POST', body: JSON.stringify(payload) });
+    } catch (e) {
+      lastErr = e;
+      if (e && e.projectGone) return false;
+      if (e.status === 409 && payload.title) {
+        const ok = await uiConfirm(e.message + '\n\n这不是在新建书，是给同一本书改名。改完设定会和旧正文对不上，你想怎么处理？', {
+          title: '改名还是另存新书？', okText: '只改这本书', cancelText: '另存为新书'
         });
-        if (nn) {
+        if (ok) {
           try {
-            const np = await api('/api/projects', { method: 'POST', body: JSON.stringify({ name: nn, title: payload.title }) });
-            await api('/api/projects/' + encodeURIComponent(np.name) + '/settings', { method: 'POST', body: JSON.stringify(payload) });
-            toast('已另存为新书《' + np.title + '》');
-            await loadProjects();
-            await openProject(np.name, true);
-            return;
-          } catch (e3) {
-            toast('另存失败：' + e3.message, 'err');
+            r = await api(url, { method: 'POST', body: JSON.stringify(Object.assign({}, payload, { force: true })) });
+          } catch (e2) {
+            lastErr = e2;
+            if (!silent) toast('保存失败：' + e2.message, 'err');
+          }
+        } else {
+          const nn = await uiPrompt('给这本新书起个项目名（字母 / 数字 / 中文）', '', {
+            title: '另存为新书', placeholder: '例如：上古-弑神者'
+          });
+          if (nn) {
+            try {
+              const np = await api('/api/projects', { method: 'POST', body: JSON.stringify({ name: nn, title: payload.title }) });
+              await api('/api/projects/' + encodeURIComponent(np.name) + '/settings', { method: 'POST', body: JSON.stringify(payload) });
+              if (!silent) toast('已另存为新书《' + np.title + '》');
+              await loadProjects();
+              await openProject(np.name, true);
+              return true;
+            } catch (e3) {
+              lastErr = e3;
+              if (!silent) toast('另存失败：' + e3.message, 'err');
+            }
+          } else {
+            lastErr = new Error('已取消保存');
           }
         }
+      } else {
+        if (!silent) toast('保存失败：' + e.message, 'err');
       }
-    } else {
-      toast('保存失败：' + e.message, 'err');
     }
   } finally {
     if (btn) { btn.disabled = false; btn.classList.remove('loading'); btn.textContent = oldText; }
   }
-  if (!r) return;
+  if (!r) {
+    if (opt.throwOnError) throw lastErr || new Error('保存失败');
+    return false;
+  }
   if (r.warning) toast(r.warning, 'err');
-  else toast('设定已保存');
+  else if (!silent) toast('设定已保存');
   const st = document.getElementById('setupTitle');
   if (st && payload.title) st.textContent = '设定：' + payload.title;
   if (payload.title) localStorage.setItem('title_' + currentProject, payload.title);
+  if (window._refInfo && payload.reference_mode) window._refInfo.mode = payload.reference_mode;
+  return true;
 }
 async function genOutline() {
   const topic = document.getElementById('topic').value.trim();
-  if (!topic) return toast('请输入题材');
+  const refModeEl = document.getElementById('sRefMode');
+  const refMode = refModeEl ? refModeEl.value : '';
+  const hasRef = !!(window._refInfo && window._refInfo.exists);
+  if (!topic && !hasRef) return toast('请输入题材，或先上传参考小说');
   const btn = document.querySelector('button[onclick="genOutline()"]');
   btn.disabled = true;
   btn.classList.add('loading');
   
   // 分步显示生成状态，让用户知道在做什么
-  const steps = [
+  const steps = hasRef ? [
+    '正在读取参考小说并分析...',
+    '正在按参考方式生成书名和设定...',
+    '正在生成总大纲和分卷大纲...',
+    '正在生成每章大纲（这步最慢，请耐心等待）...',
+  ] : [
     '正在分析题材...',
     '正在生成书名和主角设定...',
     '正在生成总大纲和分卷大纲...',
@@ -4600,9 +4884,13 @@ async function genOutline() {
   
   try {
     const total = parseInt(document.getElementById('sTotalChapters')?.value) || 100;
-    const mkBody = (force) => JSON.stringify({topic, style: document.getElementById('sGenre').value, chapters: total, project_name: currentProject, force: !!force});
+    const mkBody = (force) => JSON.stringify({topic, style: document.getElementById('sGenre').value, chapters: total, project_name: currentProject, reference_mode: refMode || '', force: !!force});
     const url = '/api/generate/outline';
     let r = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: mkBody(false)});
+    if (r.status === 404 || r.status === 410) {
+      await handleProjectGone('这本书已被删除，已返回书架');
+      return;
+    }
     if (r.status === 409) {
       const jj = await r.json().catch(() => ({}));
       const ok = await uiConfirm((jj.detail || '这本书已经有正文了。') + '\n\n确定的话，新设定会盖到这本书上（正文不动，可能对不上）。', {
@@ -4610,9 +4898,14 @@ async function genOutline() {
       });
       if (!ok) return;
       r = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: mkBody(true)});
+      if (r.status === 404 || r.status === 410) {
+        await handleProjectGone('这本书已被删除，已返回书架');
+        return;
+      }
     }
-    const data = await r.json();
-    if (data.error) return toast(data.error);
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) return toast(data.detail || data.error || ('生成失败（' + r.status + '）'), 'err');
+    if (data.error) return toast(data.error, 'err');
     if (data.detail) return toast(data.detail, 'err');
     document.getElementById('sTitle').value = data.title || '';
     if (data.genre) {
@@ -4653,8 +4946,6 @@ async function genOutline() {
         sVo.value = data.volumes.map(v => 
           `第${v.volume}卷【${v.title || ''}】（${v.chapters || ''}）：${v.conflict || ''}`
         ).join('\n');
-        // 自动保存分卷大纲到 canon.json
-        setTimeout(() => saveSettings(), 100);
       } else {
         sVo.value = '';
       }
@@ -4672,7 +4963,24 @@ async function genOutline() {
       });
     }
     if (document.getElementById('sPhases')) document.getElementById('sPhases').value = phasesText;
-    toast('大纲已生成');
+    // 所有字段填完后统一落盘一次，确保页面看到的设定（尤其主角名）和后端 canon 完全一致，
+    // 同时把后端保存失败/警告显式显示出来，不再静默丢掉。
+    let saved = false;
+    try {
+      saved = await saveSettings({ silent: true, throwOnError: true });
+    } catch (e) {
+      saved = false;
+      if (e && e.projectGone) return;
+    }
+    if (data.warn) toast(String(data.warn), 'warn');
+    if (data.reference_mode) {
+      if (window._refInfo) window._refInfo.mode = data.reference_mode;
+      if (refModeEl && [...refModeEl.options].some(o => o.value === data.reference_mode)) refModeEl.value = data.reference_mode;
+    }
+    if (saved) toast('大纲已生成，设定已保存');
+    else toast('大纲已生成，但设定还没保存成功，请点一次「保存设定」', 'err');
+  } catch (e) {
+    if (!(e && e.projectGone)) toast('生成失败：' + (e.message || e), 'err');
   } finally {
     clearInterval(stepTimer);
     btn.disabled = false;
@@ -5839,7 +6147,6 @@ const TOGGLE_META = [
   ['deep_audit', '39 维深审', '审计分偏低时自动跑 39 维体检，找硬伤'],
   ['quality_stop', '质量熔断', '连续 2 章低于 5 分自动停线，别继续烧'],
   ['roleplay', '角色排演', '写前先让角色把对话演一遍'],
-  ['critics', '多批评者深审', '读者/编辑/逻辑三视角复审'],
   ['scenes', '场景拆解', '把本章拆成 3-5 个场景再写'],
   ['auto_patrol', '跨章巡检', '定期回头查前后章有没有矛盾'],
   ['state_changes', '人物状态表', '每章记录人物状态变化'],
@@ -5851,6 +6158,10 @@ const TOGGLE_META = [
   ['reader_review', '成品验收', '每章让模型当读者打分（开场/进展/想不想看下一章），挂了计入封顶'],
   ['vector_rag', '向量检索', '语义记忆检索（要先建索引）'],
   ['auto_export', '自动导出', '全书写完自动导出 TXT'],
+  ['prose_repair', '文风局部修复', '重复段/剧本化等文风问题只改命中段，不整章重写'],
+  ['targeted_state_repair', '状态矛盾局部修复', '凭空物件、物件归属矛盾只改命中段并重检'],
+  ['targeted_continuity_repair', '连贯性局部修复', '时间线/硬跳场/跨章衔接硬伤只改命中段并重检'],
+  ['targeted_term_repair', '禁写词局部修复', '写到禁用词时只改命中段'],
 ];
 
 async function loadToggles() {

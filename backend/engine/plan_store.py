@@ -143,28 +143,11 @@ def mark_status(proj_dir, chapter: int, status: str) -> None:
 
 
 def brief_block(plan: dict) -> str:
-    """任务单在写作提示词里的固定展示（置顶用）。"""
+    """任务单在写作提示词里的固定展示（置顶用）。统一由 ChapterContract 渲染，保证写手/修复/总检同一份合同。"""
     if not plan:
         return ""
-    lo, hi = (plan.get("word_target") or [0, 0])[:2]
-    lines = ["【本章任务单·只按这个写（最高优先级）】"]
-    if plan.get("goal"):
-        lines.append(f"本章目标：{plan['goal']}")
-    mh = _clean_list(plan.get("must_happen"), 8)
-    if mh:
-        lines.append("必须发生（按顺序，一条不许少）：")
-        for i, x in enumerate(mh, 1):
-            lines.append(f"  {i}. {x}")
-    mn = _clean_list(plan.get("must_not"), 6)
-    if mn:
-        lines.append("本章禁止（一件都不许出现）：")
-        for x in mn:
-            lines.append(f"  - {x}")
-    if plan.get("ends_at"):
-        lines.append(f"章末停在哪：{plan['ends_at']}")
-    chs = _clean_list(plan.get("characters"), 8)
-    if chs:
-        lines.append("出场人物（只有这些，不许加人）：" + "、".join(chs))
-    if lo and hi:
-        lines.append(f"字数目标：{lo}-{hi} 字（这是目标值，尽量写在这个范围里；略多略少都可以，别偏离太多）")
-    return "\n".join(lines)
+    try:
+        from engine.chapter_pipeline import ChapterContract
+        return ChapterContract.from_plan(plan).brief_block()
+    except Exception:
+        return ""

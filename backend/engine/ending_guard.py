@@ -45,9 +45,13 @@ def clamp_overrun(text: str, plan: dict | None, min_chars: int = 0) -> dict:
         out["skipped"] = True
         return out
 
-    # 快筛：结尾两段本来就贴着任务单落点，不额外调模型
+    # 快筛：已经短于最低字数线的稿子，裁尾巴只会更短、必然被后面的 min_chars 拒掉，不调模型。
+    if min_chars and len(re.sub(r"\s", "", text)) <= min_chars:
+        out["skipped"] = True
+        return out
+    # 结尾两段本来就贴着任务单落点，不额外调模型（0.55 对自然改写太严，实测一条正常落点也常被送审）
     tail2 = " ".join(paras[-2:])
-    if ends_at and _overlap(ends_at, tail2) >= 0.55:
+    if ends_at and _overlap(ends_at, tail2) >= 0.30:
         out["skipped"] = True
         return out
 
@@ -77,7 +81,7 @@ def clamp_overrun(text: str, plan: dict | None, min_chars: int = 0) -> dict:
 只输出 JSON：{{"cut_after": 数字, "reason": "一句话说明为什么停在这里"}}"""
     try:
         raw = chat(messages=[{"role": "user", "content": prompt}], temperature=0.1,
-                   max_tokens=220, fast=True, role="judge")
+                   max_tokens=220, fast=True, role="judge", stage="ending_guard")
         d = _extract_json(raw)
         cut = int(d.get("cut_after") or 0)
         reason = str(d.get("reason") or "").strip()

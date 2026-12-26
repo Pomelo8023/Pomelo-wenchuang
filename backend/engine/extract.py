@@ -40,6 +40,7 @@ def extract_chapter_data(content: str, chapter: int) -> dict:
         max_tokens=1000,
         fast=True,
         role="judge",
+        stage="extract",
     )
     if text.startswith("```"):
         text = text.split("\n", 1)[1].rsplit("```", 1)[0].strip()

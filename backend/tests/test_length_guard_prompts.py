@@ -23,9 +23,24 @@ def test_expand_prompt_contains_source_text():
     assert "第2章原文开始" in prompt
 
 
+def test_short_chapter_expands_whole_instead_of_appending_tail():
+    """偏短只走整章扩写，不再从章尾续写，避免后半章重演/章末落点被打乱。"""
+    calls = []
+
+    def fake_chat(messages, **kw):
+        calls.append(messages[0]["content"])
+        return "李响把收音机摆到桌上，拧开背板检查线圈。" * 20
+
+    res = lg.fix("李响修收音机。" * 15, 300, 500, fake_chat, chapter=1,
+                 passes=2, context="测试")
+    assert res["fixed"]
+    assert calls and all("接着上文往下写" not in c for c in calls)
+    assert all("把章节写厚" in c for c in calls)
+
+
 def test_fix_clean_applies_before_validate():
     body = "李响把收音机摆上木桌，袖口擦了擦灰。院子里铁锹响了一声。"
-    long_draft = "\n\n".join([body] * 16)
+    long_draft = "\n\n".join([body] * 12)
 
     def fake_chat(messages, **kw):
         # 选句精简：每次挑前 3 句删（模型只输出 JSON 编号，不重写正文）

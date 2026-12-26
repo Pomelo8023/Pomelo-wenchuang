@@ -28,7 +28,7 @@ def compact_old_summaries(conn, current_chapter: int, threshold: int = 30):
             new_summary = chat(
                 messages=[{"role": "user", "content":
                     f"把下面这段章节摘要压成一句话（30字以内，保留关键剧情和伏笔）：\n\n{row['summary']}"}],
-                temperature=0.2, max_tokens=100, fast=True, role="judge",
+                temperature=0.2, max_tokens=100, fast=True, role="judge", stage="compact",
             )
             conn.execute("UPDATE chapters SET summary=? WHERE chapter=?",
                          (new_summary.strip(), row["chapter"]))

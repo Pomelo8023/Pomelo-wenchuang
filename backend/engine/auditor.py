@@ -340,7 +340,7 @@ def _run_judge(judge: dict, draft: str, brief: str, metrics: dict, bible: dict, 
     for _ in range(retries + 1):
         try:
             r = _extract_json(chat(messages=[{"role": "user", "content": prompt}],
-                                   temperature=0.2, max_tokens=1200, fast=True, role="judge"))
+                                   temperature=0.2, max_tokens=1200, fast=True, role="judge", stage="audit39"))
         except Exception:
             r = None
         if r is not None:

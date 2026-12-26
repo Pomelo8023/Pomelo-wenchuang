@@ -348,13 +348,24 @@ def build_task_brief(conn: sqlite3.Connection, chapter: int, total: int, beat: d
     except Exception as _exc:
         _diag.swallow(__name__, _exc)
 
+    # ---------- 参考小说锚点（改写原文 / 接着原文续写时由写作阶段注入）----------
+    ref_block = ""
+    if proj_dir:
+        try:
+            from engine import reference_novel as _refn
+            ref_block = _refn.chapter_brief(proj_dir, canon, chapter, total)
+        except Exception as _exc:
+            _diag.swallow(__name__, _exc)
+    # 参考锚点是硬要求，单独给它预算，不能被长设定挤掉
+    budget = BRIEF_BUDGET + (len(ref_block) + 64 if ref_block else 0)
+
     # ---------- 组装（顺序 = 优先级；超预算的低优先级块直接不拼）----------
     parts = []
 
     def add(block: str):
         if not block:
             return
-        if parts and sum(len(p) for p in parts) + len(block) > BRIEF_BUDGET:
+        if parts and sum(len(p) for p in parts) + len(block) > budget:
             return
         parts.append(block)
 
@@ -379,6 +390,10 @@ def build_task_brief(conn: sqlite3.Connection, chapter: int, total: int, beat: d
 
     # 3) 题材铁律
     add(_clip(genre_rules, 320) + "\n【题材铁律】严格按上述题材写，不要混入其他题材元素。")
+
+    # 3.5) 参考小说硬锚点：改写时是本章底稿，续写时是第一章的原书结尾
+    if ref_block:
+        add(ref_block)
 
     # 4) 设定速览（合并原先散落的 7 个碎块）
     # 只放写作当下需要的静态设定；简介/短期目标/全书大纲会提前泄露后面章节的反转，
@@ -543,4 +558,5 @@ def build_task_brief(conn: sqlite3.Connection, chapter: int, total: int, beat: d
 - 本章字数目标 {_wt_lo}-{_wt_hi} 字（落在 {_wlo}-{_whi} 字内都算合格）""")
 
     out = "\n\n".join(parts)
-    return out if len(out) <= BRIEF_BUDGET * 1.35 else out[: int(BRIEF_BUDGET * 1.35)]
+    cap = int(budget * 1.35)
+    return out if len(out) <= cap else out[:cap]

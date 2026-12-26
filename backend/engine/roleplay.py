@@ -48,7 +48,7 @@ def simulate_scene(scene: dict, canon: dict) -> str:
 直接输出对话实录，不要解释、不要旁白。"""
     try:
         text = chat(messages=[{"role": "user", "content": prompt}],
-                    temperature=0.9, max_tokens=1200, fast=True, role="writer")
+                    temperature=0.9, max_tokens=1200, fast=True, role="writer", stage="roleplay")
         text = (text or "").strip()
         # 简单校验：必须有至少 4 行"人物："
         lines = [l for l in text.split("\n") if "：" in l or ":" in l]
@@ -59,8 +59,8 @@ def simulate_scene(scene: dict, canon: dict) -> str:
     return ""
 
 
-def roleplay_for_chapter(scenes: list, canon: dict, max_scenes: int = 2) -> str:
-    """对一章里最适合演的场景做角色扮演。返回对话实录（可多场景拼接）。"""
+def roleplay_for_chapter(scenes: list, canon: dict, max_scenes: int = 1) -> str:
+    """对一章里最适合演的场景做角色扮演。默认只演 1 场（省一次同上下文模型调用），返回对话实录。"""
     if not scenes:
         return ""
     # 选对话密集场景：有人物≥2 且有冲突的，最多 max_scenes 个

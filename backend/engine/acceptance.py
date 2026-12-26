@@ -266,9 +266,48 @@ MODEL_DIMS = [
 ]
 
 
-def llm_check(text: str, brief: str = "", chapter: int = 0) -> dict:
-    """模型当读者打分：8 个 1–10 的问题 + 最出戏原句。要求严格 JSON，失败返回 {} 不影响主流程。"""
+def reader_from_dict(raw):
+    """把读者评分 JSON（dict 或字符串）转成 llm_check 同款结果；供后处理合并调用复用。"""
     import json
+    data = raw
+    if isinstance(raw, str):
+        m = re.search(r"\{.*\}", raw or "", re.S)
+        if not m:
+            return {}
+        try:
+            data = json.loads(m.group(0))
+        except Exception:
+            return {}
+    if not isinstance(data, dict):
+        return {}
+    dims = []
+    for key, label in MODEL_DIMS:
+        try:
+            v = float(data.get(key))
+        except Exception:
+            continue
+        dims.append({"key": key, "label": label, "ok": v >= READER_PASS, "value": v, "fix": ""})
+    if not dims:
+        return {}
+    note = str(data.get("note") or "").strip()
+    worst_quote = str(data.get("worst_quote") or "").strip()
+    if note:
+        dims.append({"key": "note", "label": "读者挑刺", "ok": True, "value": note, "fix": ""})
+    raw_c = data.get("contradiction")
+    if isinstance(raw_c, bool):
+        contradiction = raw_c
+    elif isinstance(raw_c, (int, float)):
+        contradiction = bool(raw_c)
+    else:
+        contradiction = str(raw_c or "").strip().lower() in ("true", "1", "yes", "是", "有")
+    return {"dims": dims, "score": sum(1 for d in dims if d["ok"] and d["key"] != "note"),
+            "worst_quote": worst_quote, "contradiction": contradiction}
+
+
+def llm_check(text: str, brief: str = "", chapter: int = 0) -> dict:
+    """模型当读者打分：8 个 1–10 的问题 + 最出戏原句。要求严格 JSON，失败返回 {} 不影响主流程。
+    常规链路由 postprocess_chapter 合并输出 reader 字段，不再单独发这一次请求；
+    本函数保留给后处理失败/改写后需要重新打分的场景。"""
     from engine.llm import chat
 
     sys = ("你是挑剔的付费网文读者，只看成品，按追读标准打分：1–4 差（会弃书）；5 勉强（出戏）；"
@@ -292,36 +331,11 @@ def llm_check(text: str, brief: str = "", chapter: int = 0) -> dict:
             temperature=0.15,
             max_tokens=360,
             role="judge",
+            stage="reader",
         )
     except Exception:
         return {}
-    m = re.search(r"\{.*\}", raw or "", re.S)
-    if not m:
-        return {}
-    try:
-        data = json.loads(m.group(0))
-    except Exception:
-        return {}
-    dims = []
-    for key, label in MODEL_DIMS:
-        try:
-            v = float(data.get(key))
-        except Exception:
-            continue
-        dims.append({"key": key, "label": label, "ok": v >= READER_PASS, "value": v, "fix": ""})
-    note = str(data.get("note") or "").strip()
-    worst_quote = str(data.get("worst_quote") or "").strip()
-    if note:
-        dims.append({"key": "note", "label": "读者挑刺", "ok": True, "value": note, "fix": ""})
-    raw_c = data.get("contradiction")
-    if isinstance(raw_c, bool):
-        contradiction = raw_c
-    elif isinstance(raw_c, (int, float)):
-        contradiction = bool(raw_c)
-    else:
-        contradiction = str(raw_c or "").strip().lower() in ("true", "1", "yes", "是", "有")
-    return {"dims": dims, "score": sum(1 for d in dims if d["ok"] and d["key"] != "note"),
-            "worst_quote": worst_quote, "contradiction": contradiction}
+    return reader_from_dict(raw)
 
 
 def merge(code_result: dict, model_result: dict) -> dict:

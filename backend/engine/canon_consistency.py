@@ -197,10 +197,12 @@ def repair(canon: dict) -> dict:
         _set("words_min", _lo, "上下限相同，按 ±10% 展开成区间")
         _set("words_max", _hi, "上下限相同，按 ±10% 展开成区间")
 
-    # 主角名
+    # 主角名：两个历史字段必须互相对齐，否则页面填了 name、开写却读到旧的空字段
     p, pn = _s(new.get("protagonist")).strip(), _s(new.get("protagonist_name")).strip()
     if p and not pn:
         _set("protagonist_name", p, "用 protagonist 补齐 protagonist_name")
+    elif pn and not p:
+        _set("protagonist", pn, "用 protagonist_name 补齐 protagonist")
 
     return {"canon": new, "changes": changes}
 

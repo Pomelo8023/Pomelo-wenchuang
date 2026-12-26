@@ -5,7 +5,9 @@
 因此在此处 from main import 不会触发循环导入（与 routes/quality.py、misc.py 同一模式）。
 """
 import json, time
-from fastapi import APIRouter
+from fastapi import APIRouter, File, UploadFile
+
+from engine import reference_novel
 
 from main import (
     HTTPException,
@@ -43,6 +45,16 @@ def gen_outline(req: OutlineRequest):
         except Exception:
             req.style = "都市重生智斗"
     # 已有正文的书：一键生成会覆盖整本设定（正文对不上），必须先确认
+    if req.project_name:
+        # 这个接口的项目名在 body 里，不走路径中间件；必须先确认项目真实存在，
+        # 否则旧页面拿已删除的项目名点“AI 生成大纲”会把项目目录重新建出来。
+        try:
+            _pname_check = safe_project_name(req.project_name)
+        except ValueError as _e:
+            raise HTTPException(400, str(_e))
+        import main as _main_check
+        if _pname_check in _main_check._CLEARED_PROJECTS or not (_main_check.PROJECTS_DIR / _pname_check).exists():
+            raise HTTPException(404, "项目不存在或已被删除，请先回书架新建一本书")
     if req.project_name and not req.force:
         exist_ch = 0
         try:
@@ -60,12 +72,44 @@ def gen_outline(req: OutlineRequest):
     
     volumes_count = max(3, min(10, total // 30))  # 3-10卷，每卷约30章
     volume_chapters = total // volumes_count
-    
+
+    # 参考小说：上传了就按选定的参考方式把节选/规则注入大纲提示词
+    ref_mode = ""
+    ref_block = ""
+    if req.project_name:
+        try:
+            _pdir_ref = get_project_dir(safe_project_name(req.project_name))
+            if reference_novel.load_meta(_pdir_ref):
+                _canon_pre = {}
+                try:
+                    _cp_pre = _pdir_ref / "story" / "state" / "canon.json"
+                    if _cp_pre.exists():
+                        _canon_pre = json.loads(_cp_pre.read_text(encoding="utf-8"))
+                except Exception as _exc:
+                    _diag.swallow(__name__, _exc)
+                ref_mode = (
+                    reference_novel.normalize_mode(req.reference_mode)
+                    or reference_novel.normalize_mode(str(_canon_pre.get("reference_mode") or ""))
+                    or reference_novel.DEFAULT_MODE
+                )
+                ref_block = reference_novel.outline_prompt_block(_pdir_ref, ref_mode)
+        except Exception as _exc:
+            _diag.swallow(__name__, _exc, "读取参考小说失败")
+    _ref_prompt = ""
+    if ref_block:
+        _ref_prompt = (
+            "\n\n" + ref_block + "\n\n"
+            "补充硬要求：\n"
+            "- 上面的【参考小说】和【参考方式】是最高依据；如果和题材自由发挥冲突，以【参考方式】为准。\n"
+            "- 题材可以留空或只写一句方向，具体设定优先从参考小说里提取。\n"
+            "- 按参考方式生成的书名、主角名、世界观、总大纲、分卷大纲、每章大纲必须彼此对应。\n"
+        )
+
     prompt = f"""你是网文策划。根据以下题材生成一份详细的网文大纲。
 
-【题材】{req.topic}
+【题材】{req.topic or "按参考小说方式生成"}
 【风格】{req.style}
-【总章数】{total}章
+【总章数】{total}章{_ref_prompt}
 
 重要要求：
 - 这本书总共 {total} 章
@@ -145,8 +189,25 @@ def gen_outline(req: OutlineRequest):
         result = json.loads(text)
     except json.JSONDecodeError:
         raise HTTPException(502, "大纲生成失败：模型返回非 JSON 格式，请重试")
+    if not isinstance(result, dict):
+        raise HTTPException(502, "大纲生成失败：模型返回格式不对，请重试")
+
+    # 主角字段归一：有的模型会只给 protagonist / main_character，或某个字段为空。
+    # 页面与 canon 都统一读 protagonist_name，这里一次对齐两个字段，避免“AI 明明写了
+    # 主角名，开写校验却读到空值”。AI 真没给名字就保持为空，留给后续校验提示人补。
+    _ai_protag = str(
+        result.get("protagonist_name") or result.get("protagonist")
+        or result.get("main_character") or ""
+    ).strip()
+    result["protagonist_name"] = _ai_protag
+    result["protagonist"] = _ai_protag
+
+    if ref_mode:
+        # 记录参考方式：save_settings / 写作引擎都靠它决定怎么用参考小说
+        result["reference_mode"] = ref_mode
 
     # 如果指定了项目，顺便生成剧情大框架存到canon
+    result["saved"] = False
     if req.project_name:
         try:
             from engine.truth import TruthFile
@@ -155,10 +216,10 @@ def gen_outline(req: OutlineRequest):
             proj_dir = get_project_dir(pname)
             truth = TruthFile(proj_dir)
             canon = truth.get_canon()
-            canon.update({
+            _canon_update = {
                 "title": result.get("title", ""),
-                "protagonist": result.get("protagonist_name", ""),
-                "protagonist_name": result.get("protagonist_name", ""),
+                "protagonist": _ai_protag,
+                "protagonist_name": _ai_protag,
                 "protagonist_realm": result.get("protagonist_realm", ""),
                 "protagonist_personality": result.get("protagonist_personality", ""),
                 "character_tag": result.get("character_tag", ""),
@@ -179,11 +240,17 @@ def gen_outline(req: OutlineRequest):
                 "words_per": canon.get("words_per", 2000),
                 "genre": req.style,
                 "outline": result.get("outline", ""),
+                # 每章大纲之前只返回给页面、没写进 canon；如果页面没触发二次保存，
+                # 就会出现“页面有章节大纲、后端设定里没有”的分叉。
+                "chapter_outline": result.get("chapter_outline", ""),
                 # 卷级大纲统一存"多行文本"（前端设置页按行渲染；以前存的是 list of dict，
                 # 设置页 sVo.value = s.volume_outline 会显示成 [object Object]）
                 "volume_outline": _volumes_to_text(result.get("volumes", [])),
                 "phases": result.get("phases", []),
-            })
+            }
+            if ref_mode:
+                _canon_update["reference_mode"] = ref_mode
+            canon.update(_canon_update)
             # 兜底：模型给的禁用词常常是"魔法,修仙"这种空话，按识别出的时代补实词
             from engine import era_guard as _era
             canon = _era.apply_defaults(canon, topic=req.topic)
@@ -192,10 +259,66 @@ def gen_outline(req: OutlineRequest):
                 if canon.get(k) not in (None, ""):
                     result[k] = canon[k]
             truth.set_canon(canon)
+            result["saved"] = True
         except Exception as e:
             result["warn"] = f"剧情框架生成失败: {e}"
 
     return result
+
+
+@router.post("/api/projects/{name}/reference")
+async def upload_reference(name: str, file: UploadFile = File(...)):
+    """上传参考小说（TXT/MD），解析章节存到项目的 reference/ 目录。"""
+    try:
+        pname = safe_project_name(name)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    import config as _cfg_ref
+    pdir = _cfg_ref.PROJECTS_DIR / pname
+    if not pdir.exists():
+        raise HTTPException(404, "项目不存在或已被删除，请先回书架新建一本书")
+    fname = file.filename or "参考小说.txt"
+    raw = await file.read(reference_novel.MAX_BYTES + 1)
+    try:
+        await file.close()
+    except Exception:
+        pass
+    try:
+        reference_novel.save_upload(pdir, fname, raw)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    canon = {}
+    try:
+        cp = pdir / "story" / "state" / "canon.json"
+        if cp.exists():
+            canon = json.loads(cp.read_text(encoding="utf-8"))
+    except Exception as _exc:
+        _diag.swallow(__name__, _exc)
+    return {"ok": True, "reference": reference_novel.describe(pdir, canon)}
+
+
+@router.delete("/api/projects/{name}/reference")
+def delete_reference(name: str):
+    """删除参考小说，并清掉 canon 里的 reference_mode。"""
+    try:
+        pname = safe_project_name(name)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    import config as _cfg_ref
+    pdir = _cfg_ref.PROJECTS_DIR / pname
+    if not pdir.exists():
+        raise HTTPException(404, "项目不存在或已被删除，请先回书架新建一本书")
+    reference_novel.delete_reference(pdir)
+    try:
+        cp = pdir / "story" / "state" / "canon.json"
+        if cp.exists():
+            canon = json.loads(cp.read_text(encoding="utf-8"))
+            if isinstance(canon, dict) and canon.get("reference_mode"):
+                canon["reference_mode"] = ""
+                cp.write_text(json.dumps(canon, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception as _exc:
+        _diag.swallow(__name__, _exc)
+    return {"ok": True}
 
 
 @router.get("/api/projects/{name}/romance")
@@ -326,6 +449,18 @@ async def save_settings(name: str, req: SettingsRequest):
             data["chapters"] = fixed_total
 
     canon = {**old, **data}
+    # 参考小说方式只接受约定值，避免前端传脏值影响写作引擎分支
+    if "reference_mode" in data:
+        canon["reference_mode"] = reference_novel.normalize_mode(str(canon.get("reference_mode") or ""))
+    # 主角字段必须成对：表单只提交 protagonist_name，历史 canon 里可能还留着旧的
+    # protagonist（或只有旧的 protagonist）。不同步就会出现“页面填了新主角名，开写时
+    # 校验读到旧字段/自动修复又改回旧名”的分叉。这里以本次表单的值为准，两处一起写。
+    if "protagonist_name" in data:
+        _protag = str(data.get("protagonist_name") or "").strip()
+    else:
+        _protag = str(canon.get("protagonist_name") or canon.get("protagonist") or "").strip()
+    canon["protagonist_name"] = _protag
+    canon["protagonist"] = _protag
     # 文风留"自动"时补一条能执行的默认，避免写作端收到"自动"这个空值
     if str(canon.get("style") or "").strip() in ("", "自动"):
         try:
@@ -340,7 +475,7 @@ async def save_settings(name: str, req: SettingsRequest):
     # 同时更新角色表和 project_meta（用合并后的 canon 值，避免空字符串把已有资料冲掉）
     canon_title = str(canon.get("title") or "")
     canon_genre = str(canon.get("genre") or "")
-    canon_protag = str(canon.get("protagonist_name") or "")
+    canon_protag = str(canon.get("protagonist_name") or canon.get("protagonist") or "").strip()
     canon_world = str(canon.get("world_setting") or "")
     canon_outline = str(canon.get("outline") or "")
     canon_power = str(canon.get("power_system") or "")

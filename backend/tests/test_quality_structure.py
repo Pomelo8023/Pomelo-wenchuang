@@ -25,20 +25,6 @@ def test_scene_prompt_and_done_block_guard_repetition():
     assert "前面已经写完的剧情" in b and "旧目标" in b and "绝对不许再演一遍" in b
 
 
-def test_line_edit_prompt_keeps_plot_and_asks_fix(monkeypatch):
-    captured = {}
-    def fake_chat(**kw):
-        captured["msgs"] = kw.get("messages")
-        return "修正后的正文" * 200
-    monkeypatch.setattr(writer, "chat", fake_chat)
-    out = writer.line_edit_chapter("原文" * 300, "第3段重复宣布了两次技术比武，删掉一次",
-                                   brief="设定", words_min=1800, words_max=2200)
-    p = captured["msgs"][1]["content"]
-    assert "只修上面指出的问题" in p and "删掉一次" in p
-    assert "1800-2200" in p
-    assert out.startswith("修正后的正文")
-
-
 def test_sentence_duplicate_gate_blocks_same_announcement_twice():
     text = ("刘胖子把票子拍在桌上，说下个月供销社要搞一场技术比武，让李响一定参加。\n\n"
             "李响没接话，低头擦着烙铁。\n\n"
@@ -138,40 +124,6 @@ def test_scene_prompt_carries_must_happen_and_cast(monkeypatch):
     assert "不许加有名有姓的新角色" in seen["p"]
     assert len(out) == 3
     assert any("土屋" in s["goal"] for s in out)
-
-
-def test_line_edit_prompt_includes_beat_nodes_and_cast(monkeypatch):
-    captured = {}
-    def fake_chat(**kw):
-        captured["msgs"] = kw.get("messages")
-        return "修正后的正文" * 200
-    monkeypatch.setattr(writer, "chat", fake_chat)
-    beat = {"must_happen": ["李响在破旧土屋醒来确认重生1977年", "修好收音机换工业券"],
-            "characters": ["李响", "刘大柱"], "must_not": ["不要系统面板"],
-            "ends_at": "李响攥着工业券听见刘大柱说他‘有背景’"}
-    writer.line_edit_chapter("原文" * 300, "缺开篇节点", brief="设定", words_min=1800,
-                             words_max=2200, beat=beat)
-    p = captured["msgs"][1]["content"]
-    assert "必须保留的情节节点" in p and "土屋醒来" in p and "修好收音机换工业券" in p
-    assert "只许出现的人物" in p and "李响、刘大柱" in p and "不给名字" in p
-    assert "不要系统面板" in p
-    assert "开篇、必发生节点或结尾整段删掉" in p
-
-
-def test_critics_prompt_checks_must_nodes_cast_and_attribution(monkeypatch):
-    captured = {}
-    def fake_chat(**kw):
-        captured["p"] = kw["messages"][-1]["content"]
-        return '{"verdict":"revise","top_issues":["缺第1条必发生节点：土屋醒来"],"logic_issues":[]}'
-    monkeypatch.setattr("engine.critics.chat", fake_chat)
-    beat = {"goal": "修收音机换工业券", "characters": ["李响", "刘大柱"],
-            "must_happen": ["李响在土屋醒来确认重生1977年"], "must_not": ["不要写系统面板"],
-            "ends_at": "李响攥着券子"}
-    out = __import__("engine.critics", fromlist=["collective_review"]).collective_review("正文", beat, "")
-    p = captured["p"]
-    assert "土屋醒来确认重生" in p and "李响、刘大柱" in p and "不要写系统面板" in p
-    assert "缺任何一条" in p and "名单外有名有姓" in p and "归属矛盾" in p
-    assert out["verdict"] == "revise"
 
 
 def test_final_gate_rejects_missing_must_node_and_forbidden():

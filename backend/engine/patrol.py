@@ -34,7 +34,7 @@ def patrol_recent(conn, up_to_chapter: int, lookback: int = 10) -> list:
 
 没有问题就返回空数组。直接输出 JSON，不要解释。"""
     try:
-        text = chat(messages=[{"role": "user", "content": prompt}], temperature=0.2, max_tokens=400, fast=True, role="judge")
+        text = chat(messages=[{"role": "user", "content": prompt}], temperature=0.2, max_tokens=400, fast=True, role="judge", stage="patrol")
         if text.startswith("```"):
             text = text.split("\n", 1)[1].rsplit("```", 1)[0].strip()
         result = json.loads(text)

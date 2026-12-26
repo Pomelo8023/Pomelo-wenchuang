@@ -25,6 +25,10 @@ def _mk_book(name, chapters=1):
         )
     conn.commit()
     conn.close()
+    # 这些用例只验证“续写/防覆盖”链路，不走设定闸门：拿掉空 canon，避免被“没填主角名”拦下
+    cp = Path(config.get_project_dir(name)) / "story" / "state" / "canon.json"
+    if cp.exists():
+        cp.unlink()
     return name
 
 
@@ -35,10 +39,52 @@ def test_outline_refuses_to_overwrite_written_book():
     assert "章正文" in r.json()["detail"]
 
 
-def test_start_refuses_to_rewrite_existing_chapters():
+def test_start_auto_resumes_from_first_missing_chapter(monkeypatch):
+    """全书续写自动从第一处缺章接着写，不再按前端进度指针+1跳章。"""
+    import main
     _mk_book("guard-b", 2)
-    r = c.post("/api/generate/start", json={"project_name": "guard-b", "total_chapters": 10, "start_chapter": 1})
-    assert r.status_code == 409
+    called = {}
+    monkeypatch.setattr(main, "spawn_engine_job",
+                        lambda *a, **kw: called.update(args=a, kw=kw))
+    r = c.post("/api/generate/start", json={
+        "project_name": "guard-b", "total_chapters": 10, "start_chapter": 8})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["status"] == "started" and body["auto_resume"] is True
+    assert body["start_chapter"] == 3          # 1、2 已有，从缺的第 3 章补
+    assert called["args"][2] == 3              # spawn_engine_job 收到正确的 start_chapter
+    assert called["kw"].get("skip_existing") is True
+
+
+def test_start_auto_resume_fills_gaps_and_skips_existing(monkeypatch):
+    import main
+    _mk_book("guard-gap", 0)
+    db = config.get_project_db("guard-gap")
+    conn = sqlite3.connect(db)
+    for i in (2, 5):
+        conn.execute(
+            "INSERT OR REPLACE INTO chapters (chapter, title, content, word_count, summary, review_score) "
+            "VALUES (?, ?, ?, ?, ?, ?)", (i, f"第{i}章", "正文" * 300, 600, "摘要", 7.0))
+    conn.commit(); conn.close()
+    called = {}
+    monkeypatch.setattr(main, "spawn_engine_job",
+                        lambda *a, **kw: called.update(args=a, kw=kw))
+    r = c.post("/api/generate/start", json={
+        "project_name": "guard-gap", "total_chapters": 5, "start_chapter": 0})
+    assert r.status_code == 200 and r.json()["start_chapter"] == 1
+
+
+def test_start_already_completed_when_all_chapters_written(monkeypatch):
+    import main
+    _mk_book("guard-full", 3)
+    called = {"n": 0}
+    monkeypatch.setattr(main, "spawn_engine_job",
+                        lambda *a, **kw: called.__setitem__("n", called["n"] + 1))
+    r = c.post("/api/generate/start", json={
+        "project_name": "guard-full", "total_chapters": 3, "start_chapter": 0})
+    assert r.status_code == 200
+    assert r.json()["status"] == "already_completed"
+    assert called["n"] == 0
 
 
 def test_import_refuses_to_clobber_written_book():

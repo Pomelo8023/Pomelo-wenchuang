@@ -271,206 +271,105 @@ def repair_issue(project: str, draft: str, issue: str, limit: int = 2) -> dict:
     return {"ok": True, "changed": changed, "draft": _join(paras) if changed else draft, "log": log}
 
 
-def repair_hits(project: str, draft: str, banned_terms: list | None = None,
-                missing_terms: list | None = None, core_terms: list | None = None,
-                limit: int = 2) -> dict:
-    """任务单命中修复：正文出现禁写/穿帮物件时只改命中段；缺必写物件时只补 1–2 段。
-    不整章重写，不改剧情；每段改完做长度防呆，带禁写词的改写稿不采用。"""
-    banned = [b for b in (banned_terms or []) if b and b in (draft or "")]
-    missing = [m for m in (missing_terms or []) if m and m not in (draft or "")]
-    if not draft or (not banned and not missing):
-        return {"ok": True, "changed": 0, "draft": draft, "log": []}
-    paras = _split(draft)
-    log, changed = [], 0
-    if banned:
-        idxs = [i for i, p in enumerate(paras) if any(b in p for b in banned)][:limit]
-        for idx in idxs:
-            para = paras[idx].strip()
-            if not para:
-                continue
-            core = "、".join(core_terms or []) or "无"
-            prompt = (
-                "下面这段小说正文里出现了禁写词/穿帮词：" + "、".join(banned) + "。\n"
-                "本章核心元素是：" + core + "。\n"
-                "请只改这一段：删掉这些禁写词，或换成符合本章设定的正确同类物件/说法（优先从核心元素里选）。\n"
-                "要求：不许改人物名、事件经过、对话意思、段落顺序；改写后长度是原文的 0.7–1.3 倍；"
-                "只输出改写后的这一段正文，不要解释，不要标题。\n\n【原文】\n" + para)
-            try:
-                newp = llm.chat(messages=[{"role": "user", "content": prompt}],
-                                temperature=0.35, max_tokens=900, role="reviewer").strip().strip("“”\"")
-            except Exception as e:
-                log.append({"index": idx, "error": str(e)[:80]})
-                continue
-            if not newp or len(newp) < len(para) * 0.6 or len(newp) > len(para) * 1.5:
-                log.append({"index": idx, "skipped": "长度异常", "before": len(para), "after": len(newp)})
-                continue
-            if any(b in newp for b in banned):
-                log.append({"index": idx, "skipped": "改写后仍含禁写词"})
-                continue
-            paras[idx] = newp
-            changed += 1
-            log.append({"index": idx, "before": len(para), "after": len(newp)})
-    out = _join(paras) if changed else draft
-    if missing and any(m not in out for m in missing):
-        issue = ("正文缺少本章必须出现的核心元素：" + "、".join(m for m in missing if m not in out) +
-                 "。请在最合适的 1–2 段里自然写进这些元素（可作为物件、动作或对话的一部分），"
-                 "不许新增情节、人物或设定，其他段落不要动。")
-        r = repair_issue(project, out, issue, limit=limit)
-        if r.get("changed"):
-            out = r.get("draft") or out
-            changed += r.get("changed") or 0
-            log.extend(r.get("log") or [])
-    return {"ok": True, "changed": changed, "draft": out if changed else draft, "log": log}
+def repair_batch(project: str, draft: str, plan: dict, *, forbid_terms: list | None = None,
+                 max_paras: int = 6) -> dict:
+    """一次性局部修复：把状态归属/跨章衔接/禁写词/套话/文风问题合并成一次模型调用。
 
-
-def repair_new_props(project: str, draft: str, props: list | None, limit: int = 6) -> dict:
-    """凭空新增关键物件修复：逐段改掉提到这些物件的段落，不整章重来。
-    每段必须长度防呆通过且改写后不再含这些物件才采用；任何一段失败就保留该段原稿（由调用方决定是否采用）。"""
-    props = [p for p in dict.fromkeys(props or []) if p and p in (draft or "")]
-    if not draft or not props:
-        return {"ok": True, "changed": 0, "draft": draft, "log": []}
+    plan 由 chapter_pipeline.build_repair_plan() 生成：
+      {"issues":[{"index":10,"instruction":"..."}], "global_notes":[...], "contract":"..."}
+    只把命中的段落发给模型（有全局文风提示但无命中段时才给压缩段落清单），
+    返回 {"ok","changed","draft","log","indices"}；任何一段长度异常或改写后仍含禁写词都不采用该段。
+    """
+    plan = plan if isinstance(plan, dict) else {}
+    issues = [x for x in (plan.get("issues") or []) if isinstance(x, dict)]
+    notes = [str(x) for x in (plan.get("global_notes") or []) if str(x).strip()]
+    if not draft or (not issues and not notes):
+        return {"ok": True, "changed": 0, "draft": draft, "log": [], "indices": []}
     paras = _split(draft)
-    hit_idxs = [i for i, p in enumerate(paras) if any(x in p for x in props)][:limit]
-    log, changed = [], 0
-    for idx in hit_idxs:
-        para = paras[idx].strip()
+    allowed = []
+    for it in issues:
+        try:
+            idx = int(it.get("index"))
+        except Exception:
+            continue
+        if 0 <= idx < len(paras) and idx not in allowed:
+            allowed.append(idx)
+    compact_all = False
+    if not allowed:
+        # 只有全局文风提示（无明确命中段）：给模型一份压缩段落清单，让它自己挑 1–3 段
+        compact_all = True
+        allowed = list(range(len(paras)))
+    hit_listing, compact_listing = [], []
+    for i in allowed[:max(24, max_paras)]:
+        para = (paras[i] or "").strip()
         if not para:
             continue
-        newp = ""
-        for _try in range(2):
-            prompt = (
-                "下面这段小说正文里出现了前文和设定都没有交代来源的关键物件：" + "、".join(props) + "。\n"
-                "请只改这一段：把这些物件删掉，或换成前文/设定里已有的同类物件或泛称（如“几张毛票”“一点定金”），"
-                "绝对不要换成另一个新的具体物件名；不许改人物名、事件经过、对话意思、段落顺序；"
-                "改写后长度是原文的 0.6–1.4 倍；只输出改写后的这一段正文，不要解释，不要标题。"
-                + ("\n特别注意：上一次改写仍含有这些物件或长度不合格，这次必须彻底删掉这几个字。"
-                   if _try else "")
-                + "\n\n【原文】\n" + para)
-            try:
-                newp = llm.chat(messages=[{"role": "user", "content": prompt}],
-                                temperature=0.35 + 0.1 * _try, max_tokens=900, role="reviewer").strip().strip("“”\"")
-            except Exception as e:
-                newp = ""
-                log.append({"index": idx, "error": str(e)[:80], "try": _try + 1})
-                continue
-            if (newp and len(para) * 0.5 <= len(newp) <= len(para) * 1.5
-                    and not any(x in newp for x in props)):
-                break
-            log.append({"index": idx, "skipped": "第%d次改写不合格" % (_try + 1)})
-            newp = ""
-        if not newp:
+        hit_listing.append(f"[{i}] {para[:1400]}")
+        compact_listing.append(f"[{i}] {para[:90]}")
+    issue_lines = []
+    for n, it in enumerate(issues, 1):
+        issue_lines.append(f"{n}. 第[{it.get('index')}]段：{str(it.get('instruction') or '')[:220]}")
+    allow_text = ("只允许修改上面【问题清单】点名的段落；其他段落一个字都不要动。"
+                  if not compact_all else "只允许挑 1–3 个确实有问题的段落来改，其他段落不要动。")
+    prompt = f"""你是小说编辑，只做一次批量局部修改。必须把下面列出的问题一次改完，不要漏项。
+
+【本章合同（改的时候不许违背）】
+{str(plan.get("contract") or "")[:600]}
+
+【问题清单（按段落合并）】
+{chr(10).join(issue_lines) or "无明确命中段，按补充要求和文风问题自己挑 1–3 段。"}
+
+【补充要求（能顺手处理就处理，不要另开新段）】
+{chr(10).join("- " + x[:240] for x in notes[:6]) or "无"}
+
+【待改段落（编号｜原文）】
+{chr(10).join(hit_listing if not compact_all else compact_listing[:60])}
+
+硬要求：
+- {allow_text}
+- 只改文字表达：不许改人物名、地点、时间、事件结果、对话信息、剧情顺序；不许新增人物/设定/情节；
+- 改写后每段长度控制在原文的 0.6–1.5 倍；
+- 涉及物件归属/跨章衔接时，把后文改回与前文一致，或补一句合理的交接/过渡，不要凭空新增物件；
+- 涉及禁写词/口癖/套话时必须真的删掉或换掉，不要原样保留；
+- 如果某段确实不需要改，不要输出它。
+只输出 JSON：{{"paras":[{{"index":段落编号,"new":"改写后的整段正文"}}]}}
+不要解释。"""
+    try:
+        raw = llm.chat(messages=[{"role": "user", "content": prompt}],
+                       temperature=0.35, max_tokens=3200, role="reviewer", stage="repair")
+    except Exception as e:
+        return {"ok": False, "changed": 0, "draft": draft, "log": [{"error": str(e)[:80]}], "indices": []}
+    data = _oc.extract_json(raw) or {}
+    items = data.get("paras") if isinstance(data, dict) else None
+    forbid = [w for w in dict.fromkeys(forbid_terms or []) if w]
+    log, changed, used = [], 0, []
+    for it in (items or [])[:max_paras]:
+        if not isinstance(it, dict):
+            continue
+        try:
+            idx = int(it.get("index"))
+        except Exception:
+            continue
+        if idx not in allowed:
+            log.append({"index": idx, "skipped": "不在允许修改的命中段内"})
+            continue
+        oldp = (paras[idx] or "").strip()
+        newp = str(it.get("new") or "").strip().strip("“”\"")
+        if not oldp or not newp or newp == oldp:
+            continue
+        if len(newp) < len(oldp) * 0.6 or len(newp) > len(oldp) * 1.5:
+            log.append({"index": idx, "skipped": "长度异常", "before": len(oldp), "after": len(newp)})
+            continue
+        if forbid and any(w in newp for w in forbid):
+            log.append({"index": idx, "skipped": "改写后仍含禁写词"})
             continue
         paras[idx] = newp
         changed += 1
-        log.append({"index": idx, "before": len(para), "after": len(newp)})
-    return {"ok": True, "changed": changed, "draft": _join(paras) if changed else draft, "log": log}
+        used.append(idx)
+        log.append({"index": idx, "before": len(oldp), "after": len(newp)})
+    return {"ok": True, "changed": changed, "draft": _join(paras) if changed else draft,
+            "log": log, "indices": used}
 
-
-def soften_banned(project: str, draft: str, words: list, limit: int = 3) -> dict:
-    """口癖/软禁用词定向消改：只改含这些词的 1–3 段，不整章重来。
-    - 改完该段里这些词的总次数必须下降，否则不采用这一段（宁可不改也不改坏）；
-    - 长度防呆同 apply()：太短（丢内容）或太长（写飞）都不采用。
-    返回 {"ok","changed","draft","log"}；changed 是实际替换的段数。"""
-    words = [w for w in (words or []) if w]
-    if not draft or not words:
-        return {"ok": True, "changed": 0, "draft": draft, "log": []}
-    paras = _split(draft)
-    cnt = lambda p: sum(p.count(w) for w in words)
-    ranked = sorted(range(len(paras)), key=lambda i: cnt(paras[i]), reverse=True)
-    picked = [i for i in ranked if cnt(paras[i]) > 0 and len(paras[i].strip()) >= 25][:limit]
-    hint = ("这段话里出现了口癖词：" + "、".join(words) + "。"
-            "只删掉/换掉这些词以及它所在的那半句，改成具体的动作、物件或神态描写；"
-            "不许改任何事实、人物、地点、对话内容、情节顺序，字数尽量和原文差不多。")
-    log, changed = [], 0
-    for idx in picked:
-        para = paras[idx].strip()
-        try:
-            newp = llm.chat(
-                messages=[{"role": "user", "content": PROMPT.replace("{hint}", hint).replace("{para}", para)}],
-                temperature=0.5, max_tokens=900, role="reviser",
-            ).strip()
-        except Exception as e:
-            log.append({"index": idx, "error": str(e)[:80]})
-            continue
-        newp = newp.strip().strip("“”\"")
-        if not newp or len(newp) < len(para) * 0.5 or len(newp) > len(para) * 2.0:
-            log.append({"index": idx, "skipped": "长度异常", "before": len(para), "after": len(newp)})
-            continue
-        old_n, new_n = cnt(para), cnt(newp)
-        if new_n >= old_n:
-            log.append({"index": idx, "skipped": "口癖未减少", "before": old_n, "after": new_n})
-            continue
-        paras[idx] = newp
-        changed += 1
-        log.append({"index": idx, "hint": hint, "before": old_n, "after": new_n})
-    return {"ok": True, "changed": changed, "draft": _join(paras), "log": log}
-
-
-def soften_phrases(project: str, draft: str, words: list, limit: int = 3) -> dict:
-    """套话/句式复读定向消改：只改命中最多的 1–limit 段，不整章重写。
-    - 改完该段里这些短语的总次数必须下降，否则不采用这一段；
-    - 长度防呆：太短（丢内容）或太长（写飞）都不采用。
-    返回 {"ok","changed","draft","log"}；changed 是实际改动的段数。"""
-    words = [w for w in (words or []) if w]
-    if not draft or not words:
-        return {"ok": True, "changed": 0, "draft": draft, "log": []}
-    paras = _split(draft)
-    cnt = lambda p: sum(p.count(w) for w in words)
-    ranked = sorted(range(len(paras)), key=lambda i: cnt(paras[i]), reverse=True)
-    picked = [i for i in ranked if cnt(paras[i]) > 0 and len(paras[i].strip()) >= 25][:limit]
-    hint = ("这段话里反复出现套话/固定句式：" + "、".join(words) + "。"
-            "把每一处换成具体的动作、物件、神态或换一种说法，同一句式最多保留一次；"
-            "不许改任何事实、人物、地点、时间、对话信息与情节顺序，字数尽量和原文接近。")
-    log, changed = [], 0
-    for idx in picked:
-        para = paras[idx].strip()
-        try:
-            newp = llm.chat(
-                messages=[{"role": "user", "content": PROMPT.replace("{hint}", hint).replace("{para}", para)}],
-                temperature=0.5, max_tokens=900, role="reviser",
-            ).strip()
-        except Exception as e:
-            log.append({"index": idx, "error": str(e)[:80]})
-            continue
-        newp = newp.strip().strip("“”\"")
-        if not newp or len(newp) < len(para) * 0.5 or len(newp) > len(para) * 1.8:
-            log.append({"index": idx, "skipped": "长度异常", "before": len(para), "after": len(newp)})
-            continue
-        old_n, new_n = cnt(para), cnt(newp)
-        if new_n >= old_n:
-            log.append({"index": idx, "skipped": "套话未减少", "before": old_n, "after": new_n})
-            continue
-        paras[idx] = newp
-        changed += 1
-        log.append({"index": idx, "hint": hint, "before": old_n, "after": new_n})
-    return {"ok": True, "changed": changed, "draft": _join(paras), "log": log}
-
-
-def apply(draft: str, fails: list, max_paras: int = MAX_PARAS) -> dict:
-    """按指纹未达标项做局部重写，返回新稿与改动记录"""
-    chosen = pick_paragraphs(draft, fails, limit=max_paras)
-    if not chosen:
-        return {"ok": True, "changed": 0, "draft": draft, "log": []}
-    paras = _split(draft)
-    log = []
-    for idx, para, hint in chosen:
-        try:
-            newp = llm.chat(
-                messages=[{"role": "user", "content": PROMPT.replace("{hint}", hint).replace("{para}", para)}],
-                temperature=0.5, max_tokens=900, role="reviser",
-            ).strip()
-        except Exception as e:
-            log.append({"index": idx, "error": str(e)[:80]})
-            continue
-        newp = newp.strip().strip("“”\"")
-        # 防呆：改得太短（丢内容）或太长（又写飞）就不采用
-        if not newp or len(newp) < len(para) * 0.5 or len(newp) > len(para) * 2.0:
-            log.append({"index": idx, "skipped": "长度异常", "before": len(para), "after": len(newp)})
-            continue
-        paras[idx] = newp
-        log.append({"index": idx, "hint": hint, "before": len(para), "after": len(newp)})
-    return {"ok": True, "changed": len([x for x in log if "before" in x and "skipped" not in x]),
-            "draft": _join(paras), "log": log}
 
 def normalize(project: str, text: str, passes: int = 2) -> dict:
     """按指纹未达标项做机械规整（断句/断段），最多跑两轮，返回新稿与过程"""

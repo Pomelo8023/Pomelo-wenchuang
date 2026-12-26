@@ -5,7 +5,6 @@
 
 DEFAULTS = {
     "roleplay": True,          # 角色扮演排演
-    "critics": False,           # 多批评者深审（默认关：LLM 审稿只作观察，统一走一次读者验收，别叠多轮改稿）
     "scenes": True,             # DOC 场景拆解
     "vector_rag": False,       # 向量语义检索（默认关，需先建索引）
     "auto_patrol": True,        # 跨章矛盾巡检
@@ -27,6 +26,11 @@ DEFAULTS = {
     "targeted_rewrite": True,   # 定向重写：只改没达标的那几段，不整章重来
     "golden_set": True,         # 黄金集：改完 prompt 跑同一批考题对比分数
     "reader_review": True,      # 成品验收：每章让模型当读者打分（开场/进展/想不想看下一章）
+    # ===== 局部修复开关（引擎内部按需触发，关掉则只保留整章重写/停章）=====
+    "prose_repair": True,               # 重复段/剧本化等文风问题只改命中段
+    "targeted_state_repair": True,      # 凭空物件/归属矛盾只改命中段
+    "targeted_continuity_repair": True, # 跨章衔接/时间线硬伤只改命中段
+    "targeted_term_repair": True,       # 禁写词只改命中段
 }
 
 
