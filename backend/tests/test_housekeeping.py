@@ -84,6 +84,13 @@ def test_save_keys_atomic_and_mask_preserves(tmp_path, monkeypatch):
     crud_mod.save_keys({"API_KEY1": "****-123", "API_KEY2": "sk-two"})
     out = crud_mod.load_keys()
     assert out["API_KEY1"] == "sk-real-123" and out["API_KEY2"] == "sk-two"
+    # 高级设置要能真正落盘；非法值不覆盖已有配置
+    crud_mod.save_keys({"MAX_TOKENS": "16000", "TEMPERATURE": "0.6"})
+    out = crud_mod.load_keys()
+    assert out["MAX_TOKENS"] == "16000" and out["TEMPERATURE"] == "0.6"
+    crud_mod.save_keys({"MAX_TOKENS": "bad", "TEMPERATURE": "9"})
+    out = crud_mod.load_keys()
+    assert out["MAX_TOKENS"] == "16000" and out["TEMPERATURE"] == "0.6"
 
 
 def test_save_chapter_both_writes_md_db_and_unique_backups(tmp_path, monkeypatch):

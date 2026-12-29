@@ -486,6 +486,23 @@ def save_keys(keys: dict):
         for k in (f"BASE_URL{i}", f"MODEL{i}", f"API_KEY{i}"):
             if keys.get(k) and not str(keys[k]).startswith("****"):
                 converted[k] = keys[k]
+    # 高级设置：最大 token 与温度。非法值忽略、空值不覆盖已有配置。
+    raw_max = str(keys.get("MAX_TOKENS") or "").strip()
+    if raw_max:
+        try:
+            max_tokens = int(float(raw_max))
+            if max_tokens > 0:
+                converted["MAX_TOKENS"] = str(max_tokens)
+        except (TypeError, ValueError):
+            pass
+    raw_temp = str(keys.get("TEMPERATURE") or "").strip()
+    if raw_temp:
+        try:
+            temp = float(raw_temp)
+            if 0.0 <= temp <= 2.0:
+                converted["TEMPERATURE"] = str(temp)
+        except (TypeError, ValueError):
+            pass
     # 与已有配置合并：留空的字段不会被清掉
     current = load_keys()
     current.update(converted)

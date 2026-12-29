@@ -57,8 +57,10 @@ async def test_key_slot(req: dict = None):
     import requests as _rq
     from engine import llm
     slot = int((req or {}).get("slot") or 0)
+    if slot < 1 or slot > 3:
+        raise HTTPException(400, "槽位必须是 1~3")
     keys = crud.load_keys()
-    base_url = keys.get(f"BASE_URL{slot}", "")
+    base_url = str(keys.get(f"BASE_URL{slot}", "") or "").rstrip("/")
     model = keys.get(f"MODEL{slot}", "")
     api_key = keys.get(f"API_KEY{slot}", "")
     if not (base_url and model and api_key):
@@ -78,8 +80,11 @@ async def test_key_slot(req: dict = None):
     ms = int((_t.time() - t0) * 1000)
     if r.status_code != 200:
         raise HTTPException(502, f"HTTP {r.status_code}：{r.text[:160]}")
-    msg = (r.json()["choices"][0]["message"] or {})
-    txt = (msg.get("content") or "").strip()
+    try:
+        msg = (r.json()["choices"][0]["message"] or {})
+        txt = (msg.get("content") or "").strip()
+    except Exception:
+        raise HTTPException(502, f"返回格式异常：{r.text[:160]}")
     return {"ok": bool(txt), "model": model, "ms": ms,
             "sample": txt[:120], "empty": not txt,
             "hint": "" if txt else "返回空正文：可能开了思考模式或 max_tokens 太小"}
