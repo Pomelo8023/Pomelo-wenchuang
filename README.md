@@ -3,13 +3,21 @@
 </div>
 
 <p align="center">
+  <a href="https://afdian.com/a/PomeloZ"><b>💗 支持作者 · 爱发电主页：https://afdian.com/a/PomeloZ</b></a>
+</p>
+
+<p align="center">
+  <a href="https://afdian.com/a/PomeloZ"><img alt="爱发电" src="https://img.shields.io/badge/%E7%88%B1%E5%8F%91%E7%94%B5-%E6%94%AF%E6%8C%81%E4%BD%9C%E8%80%85-ff6b6b?style=for-the-badge"></a>
+</p>
+
+<p align="center">
   <img alt="Python" src="https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white">
   <img alt="FastAPI" src="https://img.shields.io/badge/FastAPI-0.115%2B-009688?style=flat-square&logo=fastapi&logoColor=white">
   <img alt="SQLite" src="https://img.shields.io/badge/SQLite-WAL-003B57?style=flat-square&logo=sqlite&logoColor=white">
   <img alt="Vanilla JS" src="https://img.shields.io/badge/Frontend-Vanilla%20JS-F7DF1E?style=flat-square&logo=javascript&logoColor=black">
   <img alt="Tests" src="https://img.shields.io/badge/Tests-329%20passed-2e7d32?style=flat-square&logo=pytest&logoColor=white">
   <img alt="License" src="https://img.shields.io/badge/License-MIT-3da639?style=flat-square">
-  <a href="https://github.com/Pomelo8023/Pomelo-wenchuang/releases/latest"><img alt="Windows EXE" src="https://img.shields.io/github/v/release/Pomelo8023/Pomelo-wenchuang?style=flat-square&logo=github&label=Windows%20EXE"></a>
+  <a href="https://github.com/Pomelo8023/Pomelo-wenchuang/releases/latest"><img alt="Windows EXE" src="https://img.shields.io/badge/github/v/release/Pomelo8023/Pomelo-wenchuang?style=flat-square&logo=github&label=Windows%20EXE"></a>
   <img alt="Platform" src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-0078D6?style=flat-square&logo=windows&logoColor=white">
 </p>
 
@@ -24,10 +32,11 @@
 <p align="center">
   <a href="https://github.com/Pomelo8023/Pomelo-wenchuang/releases/latest"><img alt="下载 Windows 版" src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BDWindows%E7%89%88-2ea043?style=for-the-badge&logo=windows&logoColor=white"></a>
   <a href="https://github.com/Pomelo8023/Pomelo-wenchuang"><img alt="Star 支持" src="https://img.shields.io/badge/Star%E6%94%AF%E6%8C%81-1f6feb?style=for-the-badge&logo=github&logoColor=white"></a>
+  <a href="https://afdian.com/a/PomeloZ"><img alt="爱发电支持作者" src="https://img.shields.io/badge/%E7%88%B1%E5%8F%91%E7%94%B5-%E6%94%AF%E6%8C%81%E4%BD%9C%E8%80%85-ff6b6b?style=for-the-badge"></a>
 </p>
 
 <p align="center">
-  <a href="#what">✨ 这是什么</a> · <a href="#features">🎯 功能亮点</a> · <a href="#preview">🖼️ 界面预览</a> · <a href="#architecture">🧠 架构</a> · <a href="#download">⬇️ 下载</a> · <a href="#start">🚀 快速开始</a> · <a href="#mobile">📱 手机访问</a>
+  <a href="#what">✨ 这是什么</a> · <a href="#features">🎯 功能亮点</a> · <a href="#preview">🖼️ 界面预览</a> · <a href="#architecture">🧠 架构</a> · <a href="#download">⬇️ 下载</a> · <a href="#start">🚀 快速开始</a> · <a href="#mobile">📱 手机访问</a> · <a href="#support">💗 支持作者</a>
 </p>
 
 ---
@@ -258,6 +267,17 @@ Pomelo文创/
 - **LLM**：默认适配 Agnes 免费模型，任何 OpenAI 兼容接口均可接入
 - **测试**：pytest（329 项）
 
+<a name="support"></a>
+## 💗 支持作者
+
+如果这个项目对你有帮助，欢迎通过爱发电支持作者，你的支持会用于持续更新和维护：
+
+👉 **[https://afdian.com/a/PomeloZ](https://afdian.com/a/PomeloZ)**
+
+<p align="center">
+  <a href="https://afdian.com/a/PomeloZ"><img alt="爱发电支持作者" src="https://img.shields.io/badge/%E7%88%B1%E5%8F%91%E7%94%B5-%E6%94%AF%E6%8C%81%E4%BD%9C%E8%80%85-ff6b6b?style=for-the-badge"></a>
+</p>
+
 ## 📄 开源协议（License）
 
 [MIT](./LICENSE) © 2026 Pomelo8023
@@ -268,6 +288,7 @@ Pomelo文创/
   <a href="https://github.com/Pomelo8023/Pomelo-wenchuang/releases/latest"><img alt="下载最新版" src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD%E6%9C%80%E6%96%B0%E7%89%88-2ea043?style=for-the-badge&logo=windows&logoColor=white"></a>
   <a href="https://github.com/Pomelo8023/Pomelo-wenchuang"><img alt="Star 支持" src="https://img.shields.io/badge/Star%E6%94%AF%E6%8C%81-1f6feb?style=for-the-badge&logo=github&logoColor=white"></a>
   <a href="https://github.com/Pomelo8023/Pomelo-wenchuang/issues"><img alt="问题反馈" src="https://img.shields.io/badge/%E9%97%AE%E9%A2%98%E5%8F%8D%E9%A6%88-6e7781?style=for-the-badge&logo=github&logoColor=white"></a>
+  <a href="https://afdian.com/a/PomeloZ"><img alt="爱发电" src="https://img.shields.io/badge/%E7%88%B1%E5%8F%91%E7%94%B5-%E6%94%AF%E6%8C%81%E4%BD%9C%E8%80%85-ff6b6b?style=for-the-badge"></a>
 </p>
 
 <p align="center"><sub>如果这个项目对你有帮助，欢迎点一颗 ⭐ Star 支持一下</sub></p>
