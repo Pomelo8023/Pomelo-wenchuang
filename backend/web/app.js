@@ -857,7 +857,7 @@ async function sendChat() {
     localStorage.setItem('chat_history_' + (currentProject || 'default'), JSON.stringify(chatHistory.slice(-30)));
   } catch(e) {
     console.error('Chat error:', e);
-    document.getElementById(typingId).innerHTML = '<span style="color:var(--red)">网络错误：' + e.message + '</span>';
+    document.getElementById(typingId).innerHTML = '<span style="color:var(--red)">网络错误：' + esc(e.message) + '</span>';
   }
   box.scrollTop = box.scrollHeight;
 }
@@ -1192,7 +1192,7 @@ async function loadModifyLog() {
     } else {
       color = 'var(--text-dim)';  // 灰色
     }
-    return `<div style="color:${color}">[${l.time ? l.time.substring(11, 19) : ''}] ${msg}</div>`;
+    return `<div style="color:${color}">[${esc(l.time ? l.time.substring(11, 19) : '')}] ${esc(msg)}</div>`;
   }).join('');
   box.scrollTop = box.scrollHeight;
 }
@@ -1763,7 +1763,16 @@ function exportCurrentChapter() {
   window.location.href = '/api/projects/' + encodeURIComponent(book) + '/export/' + currentChapter;
 }
 function exportEPUB() { window.location.href = '/api/projects/' + encodeURIComponent(currentReadBook || currentProject) + '/export/epub'; }
-function exportPDF() { window.location.href = '/api/projects/' + encodeURIComponent(currentReadBook || currentProject) + '/export/pdf'; }
+async function exportPDF() {
+  try {
+    const cap = await (await fetch('/api/capabilities')).json();
+    if (!cap.pdf_export) {
+      toast('当前环境未安装 PDF 组件，请先使用 TXT / EPUB 导出');
+      return;
+    }
+  } catch (e) {}
+  window.location.href = '/api/projects/' + encodeURIComponent(currentReadBook || currentProject) + '/export/pdf';
+}
 
 // 阅读设置：字号 / 行距 / 主题全部记住
 let _readFontSize = parseInt(localStorage.getItem('read_font_size') || (_isPhone() ? '17' : '18'), 10) || 17;
@@ -5182,7 +5191,7 @@ async function loadKeyRoles() {
     box.innerHTML = html;
     slots.forEach(s => paintSavedProbe(s.slot, s.behavior));
   } catch (e) {
-    box.innerHTML = '<div class="hint">读取失败：' + e.message + '</div>';
+    box.innerHTML = '<div class="hint">读取失败：' + esc(e.message) + '</div>';
   }
 }
 
@@ -5789,7 +5798,13 @@ if (currentProject) {
 async function restartBackend() {
   toast('正在重启后端...');
   try {
-    await fetch('/api/restart', {method: 'POST'});
+    const res = await fetch('/api/restart', {method: 'POST'});
+    if (!res.ok) {
+      let msg = '重启失败，请手动重启';
+      try { const d = await res.json(); msg = d.error || d.detail || msg; } catch (e) {}
+      toast(msg, 'err');
+      return;
+    }
     setTimeout(() => {
       toast('重启完成！');
       setTimeout(() => location.reload(), 1000);
@@ -5798,6 +5813,16 @@ async function restartBackend() {
     toast('重启失败，请手动重启', 'err');
   }
 }
+// 安卓端不提供网页内重启（由 App 进程管理），隐藏误导按钮
+(async function () {
+  try {
+    const h = await (await fetch('/api/health')).json();
+    if (h && h.platform === 'android') {
+      const b = document.getElementById('restartBackendBtn');
+      if (b) b.style.display = 'none';
+    }
+  } catch (e) {}
+})();
 
 // 加载手机访问二维码（二维码服务挂了也要给出可手动输入的地址）
 async function loadQRCode() {
@@ -5820,6 +5845,19 @@ async function loadQRCode() {
       wrap.appendChild(d);
     }
   };
+  // 带访问令牌的局域网地址绝不发给第三方二维码服务；改用本页展示，用户可复制
+  if (url.indexOf('token=') >= 0) {
+    img.style.display = 'none';
+    if (wrap && !wrap.querySelector('.qr-fallback')) {
+      const d = document.createElement('div');
+      d.className = 'qr-fallback';
+      d.style.cssText = 'color:#1a2a1a;font-size:12px;text-align:center;width:220px;line-height:1.7;padding:10px;word-break:break-all';
+      d.textContent = '手机与原电脑同一 Wi-Fi 时，在手机浏览器打开下面带令牌的地址：' + url;
+      wrap.appendChild(d);
+    }
+    return;
+  }
+  img.onload = () => { img.style.display = ''; };
   img.src = 'https://api.qrserver.com/v1/create-qr-code/?size=320x320&margin=8&data=' + encodeURIComponent(url);
 }
 loadQRCode();
@@ -6089,7 +6127,7 @@ async function loadModelRoles() {
       return `<div class="role-row"><span class="role-name">${ROLE_LABELS[k]}</span><select data-role="${k}">${opts}</select></div>`;
     }).join('');
   } catch (e) {
-    box.innerHTML = '<div class="hint">读取失败：' + e.message + '</div>';
+    box.innerHTML = '<div class="hint">读取失败：' + esc(e.message) + '</div>';
   }
 }
 
@@ -6222,7 +6260,7 @@ async function loadToggles() {
     setVal('tgPatrol', tg.patrol_interval ?? 10);
     setVal('tgDelay', tg.inter_chapter_delay ?? 0);
   } catch (e) {
-    box.innerHTML = '<div class="hint">读取失败：' + e.message + '</div>';
+    box.innerHTML = '<div class="hint">读取失败：' + esc(e.message) + '</div>';
   }
 }
 

@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS chapters (
     word_count INTEGER,
     review_score REAL,
     commit_json TEXT,
+    audit_json TEXT,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 

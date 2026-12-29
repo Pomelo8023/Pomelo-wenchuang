@@ -1,10 +1,10 @@
-@echo off
+﻿@echo off
 chcp 65001 >nul
 setlocal
 
 set "ROOT=%~dp0"
 cd /d "%ROOT%backend"
-set "POMELO_HOST=0.0.0.0"
+set "POMELO_HOST=127.0.0.1"
 set "PYTHONIOENCODING=utf-8"
 
 REM 若后端已在运行，直接打开浏览器，不重复起进程
@@ -49,9 +49,10 @@ echo ==========================================
 echo   Pomelo文创后端启动中...
 echo   使用 Python：%PYEXE%
 echo   电脑访问：http://127.0.0.1:8000
-echo   手机与本机连同一 Wi-Fi 时可用下面地址：
-for /f "tokens=2 delims=:" %%i in ('ipconfig ^| findstr /c:"IPv4"') do for /f "tokens=1" %%j in ("%%i") do echo     http://%%j:8000
-echo   提示：在公共/不信任的 Wi-Fi 下请勿用 0.0.0.0 暴露端口
+echo   默认仅本机访问，更安全。
+echo   如确需手机局域网访问：先在命令行执行 set POMELO_HOST=0.0.0.0 再运行本脚本，
+echo   启动窗口会打印带访问令牌的局域网地址（令牌保存在 runtime_token.txt）。
+echo   提示：不要在公共/不信任的 Wi-Fi 下暴露端口
 echo   关闭本窗口即停止服务
 echo ==========================================
 

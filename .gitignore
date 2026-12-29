@@ -9,6 +9,7 @@ api_keys.json
 provider_state.json
 .env
 runtime_python.txt
+runtime_token.txt
 
 # 运行日志
 *.log
@@ -49,6 +50,8 @@ build/
 dist/
 *.spec
 onboarded.txt
+android-app/keystore/
+android-app/keystore.properties
 
 # 早期临时脚本（含旧密钥，不纳入版本库）
 scripts/archive/

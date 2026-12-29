@@ -9,6 +9,8 @@ import diagnostics as _diag
 
 
 _migrated: set[str] = set()
+_migrated_lock = _threading_lock = __import__("threading").RLock()
+_wal_set: set[str] = set()
 
 
 def _schema_path() -> Path:
@@ -43,15 +45,32 @@ def get_conn(db_path: str | Path) -> sqlite3.Connection:
     # 用 TxConn：支持 begin_atomic/end_atomic 的整章原子提交（见 database/tx.py）
     from database.tx import connect as _connect_tx
     conn = _connect_tx(db_path, timeout=30)
-    conn.execute("PRAGMA journal_mode = WAL")
+    key = str(Path(db_path).resolve())
+    if key not in _wal_set:
+        conn.execute("PRAGMA journal_mode = WAL")
+        _wal_set.add(key)
     conn.execute("PRAGMA busy_timeout = 30000")
     conn.execute("PRAGMA foreign_keys = ON")
     # 每个库只迁移一次，避免每次请求都重跑一遍建表脚本
-    key = str(Path(db_path).resolve())
     if key not in _migrated:
-        migrate_schema(conn)
-        _migrated.add(key)
+        with _migrated_lock:
+            if key not in _migrated:
+                migrate_schema(conn)
+                _migrated.add(key)
     return conn
+
+
+from contextlib import contextmanager
+
+
+@contextmanager
+def db_session(db_path):
+    """安全数据库连接：无论成功/异常都关闭连接，避免 SQLite 连接泄漏。"""
+    conn = get_conn(db_path)
+    try:
+        yield conn
+    finally:
+        conn.close()
 
 
 def migrate_schema(conn: sqlite3.Connection):
@@ -482,8 +501,21 @@ def save_keys(keys: dict):
         converted["MODEL3"] = "deepseek-chat"
         converted["API_KEY3"] = keys["DEEPSEEK_KEY"]
     # 如果用户直接填了 BASE_URL1 等高级字段，也保留（槽位数与 llm.MAX_SLOTS 保持一致）
+    from security import validate_base_url
+    current_before = load_keys()
     for i in range(1, 4):
-        for k in (f"BASE_URL{i}", f"MODEL{i}", f"API_KEY{i}"):
+        # 地址变更且没有重新输入明文 Key 时拒绝，防止局域网攻击者改地址后窃取已存 Key
+        raw_base = keys.get(f"BASE_URL{i}")
+        raw_key = keys.get(f"API_KEY{i}")
+        has_new_key = bool(raw_key) and not str(raw_key).startswith("****")
+        if raw_base and not str(raw_base).startswith("****"):
+            validated = validate_base_url(str(raw_base))
+            old_base = str(current_before.get(f"BASE_URL{i}", "") or "").rstrip("/")
+            if validated != old_base and current_before.get(f"API_KEY{i}") and not has_new_key:
+                raise ValueError(f"槽{i}修改 API 地址时必须同时重新填写 API 密钥")
+            if validated:
+                converted[f"BASE_URL{i}"] = validated
+        for k in (f"MODEL{i}", f"API_KEY{i}"):
             if keys.get(k) and not str(keys[k]).startswith("****"):
                 converted[k] = keys[k]
     # 高级设置：最大 token 与温度。非法值忽略、空值不覆盖已有配置。

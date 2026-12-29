@@ -186,13 +186,21 @@ async def export_pdf(name: str):
     canon = json.loads(canon_path.read_text(encoding="utf-8")) if canon_path.exists() else {}
     book_title = canon.get("title", safe)
 
-    # 注册中文字体
-    font_path = r"C:\Windows\Fonts\msyh.ttc"
-    if os.path.exists(font_path):
-        pdfmetrics.registerFont(TTFont('MSYH', font_path))
-        font_name = 'MSYH'
-    else:
-        font_name = 'Helvetica'
+    # 注册中文字体：优先使用随项目分发的字体（APK/Linux/macOS/Windows 通用）
+    font_candidates = [
+        Path(__file__).resolve().parents[1] / "web" / "fonts" / "ChillRoundM.ttf",
+        Path(r"C:\Windows\Fonts\msyh.ttc"),
+        Path("/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc"),
+        Path("/System/Library/Fonts/PingFang.ttc"),
+    ]
+    font_path = next((p for p in font_candidates if p.exists()), None)
+    if font_path is None:
+        raise HTTPException(503, "未找到可用中文字体，暂无法导出 PDF；请先使用 TXT / EPUB 导出。")
+    try:
+        pdfmetrics.registerFont(TTFont('PomeloCN', str(font_path)))
+        font_name = 'PomeloCN'
+    except Exception:
+        raise HTTPException(503, "中文字体加载失败，暂无法导出 PDF；请先使用 TXT / EPUB 导出。")
 
     # 生成 PDF
     from reportlab.lib.styles import ParagraphStyle

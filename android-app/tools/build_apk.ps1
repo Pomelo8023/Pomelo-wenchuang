@@ -10,11 +10,20 @@ if (-not (Test-Path -LiteralPath $gradle)) {
             Where-Object { $_.FullName -match 'gradle-9\.' } | Select-Object -First 1
     if ($cand) { $gradle = $cand.FullName }
 }
-$jdk = 'C:\Program Files\Eclipse Adoptium\jdk-21.0.12.101-hotspot'
+$jdk = $env:JAVA_HOME
+if (-not $jdk -or -not (Test-Path -LiteralPath (Join-Path $jdk 'bin\java.exe'))) {
+    $jdk = 'C:\Program Files\Eclipse Adoptium\jdk-21.0.12.101-hotspot'
+}
 if (-not (Test-Path -LiteralPath (Join-Path $jdk 'bin\java.exe'))) {
     $jdk = 'C:\Program Files\Android\Android Studio\jbr'
 }
-$py = 'C:\Users\Pomelo\AppData\Local\Doubao\User Data\sandbox_runtime\bases\443d029cf52a32ab98529bf54f395ce1\python\python.exe'
+if (-not (Test-Path -LiteralPath (Join-Path $jdk 'bin\java.exe'))) {
+    throw '找不到 JDK，请设置 JAVA_HOME'
+}
+$py = $env:POMELO_BUILD_PYTHON
+if (-not $py) {
+    $py = 'C:\Users\Pomelo\AppData\Local\Doubao\User Data\sandbox_runtime\bases\443d029cf52a32ab98529bf54f395ce1\python\python.exe'
+}
 if (-not (Test-Path -LiteralPath $py)) {
     $pyCmd = Get-Command py -ErrorAction SilentlyContinue
     if ($pyCmd) {
@@ -39,9 +48,7 @@ $badBackendFiles = @('api_keys.json','*.pyc','_live_out.log','_live_err.log','_b
 & robocopy (Join-Path $root 'backend') (Join-Path $work 'backend') /E /XD @badBackendDirs /XF @badBackendFiles /NFL /NDL /NJH /NJS /NP | Out-Null
 if ($LASTEXITCODE -ge 8) { throw "复制 backend 失败，robocopy=$LASTEXITCODE" }
 
-# projects：原书库
-& robocopy (Join-Path $root 'projects') (Join-Path $work 'projects') /E /XD @('__pycache__') /XF @('*.pyc') /NFL /NDL /NJH /NJS /NP | Out-Null
-if ($LASTEXITCODE -ge 8) { throw "复制 projects 失败，robocopy=$LASTEXITCODE" }
+# 注意：绝不复制本机 projects/ 书库到构建目录或 APK（避免个人书稿泄露）
 
 # Android 壳工程
 $workApp = Join-Path $work 'android-app'
@@ -50,7 +57,14 @@ if ($LASTEXITCODE -ge 8) { throw "复制 android-app 失败，robocopy=$LASTEXIT
 
 Write-Host "== 开始 Gradle 构建（首次会下载/安装 Python 依赖，可能需要几分钟）"
 $env:JAVA_HOME = $jdk
-$env:ANDROID_HOME = 'C:\Users\Pomelo\AppData\Local\Android\Sdk'
+if (-not $env:ANDROID_HOME) {
+    $sdkCandidates = @(
+        $env:ANDROID_SDK_ROOT,
+        (Join-Path $env:LOCALAPPDATA 'Android\Sdk')
+    )
+    $env:ANDROID_HOME = $sdkCandidates | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
+}
+if (-not $env:ANDROID_HOME) { throw '找不到 Android SDK，请设置 ANDROID_HOME' }
 $env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
 # 清掉当前运行环境的 Python 沙箱变量，否则 Chaquopy 调 buildPython 时会把 .pyc 写到不存在的路径
 foreach ($name in @('PYTHONPYCACHEPREFIX','PYTHONPATH','PYTHONHOME','PYTHONUSERBASE','PYTHONNOUSERSITE')) {
@@ -62,7 +76,20 @@ $buildLog = Join-Path $work 'gradle-build.log'
 $env:GRADLE_USER_HOME = Join-Path $work 'gradle-home'
 New-Item -ItemType Directory -Force -Path $env:GRADLE_USER_HOME | Out-Null
 $env:GRADLE_RO_DEP_CACHE = Join-Path $env:USERPROFILE '.gradle\caches'
-$gradleArgs = @('--no-daemon', '--console=plain', '--no-watch-fs', '-p', $workApp, "-PbuildPython=$py", 'assembleDebug')
+# 生成并复用本机 release 签名密钥（保存在 android-app/keystore，已被 .gitignore 忽略）
+$keystoreDir = Join-Path $appDir 'keystore'
+$keystoreFile = Join-Path $keystoreDir 'pomelo-release.jks'
+$propsFile = Join-Path $appDir 'keystore.properties'
+if (-not (Test-Path -LiteralPath $keystoreFile)) {
+    New-Item -ItemType Directory -Force -Path $keystoreDir | Out-Null
+    $chars = (48..57) + (65..90) + (97..122)
+    $pass = -join (1..24 | ForEach-Object { [char]($chars | Get-Random) })
+    & (Join-Path $jdk 'bin\keytool.exe') -genkeypair -v -keystore $keystoreFile -storetype PKCS12 -alias pomelo -keyalg RSA -keysize 2048 -validity 10000 -storepass $pass -keypass $pass -dname 'CN=Pomelo Wenchuang, OU=Local, O=Pomelo, L=Local, ST=Local, C=CN' | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw '生成 release 签名密钥失败' }
+    @("storeFile=keystore/pomelo-release.jks", "storePassword=$pass", 'keyAlias=pomelo', "keyPassword=$pass") | Set-Content -LiteralPath $propsFile -Encoding ASCII
+    Write-Host '== 已生成本机 release 签名密钥（android-app/keystore，已忽略入库）'
+}
+$gradleArgs = @('--no-daemon', '--console=plain', '--no-watch-fs', '-p', $workApp, "-PbuildPython=$py", 'assembleRelease')
 $oldEap = $ErrorActionPreference
 $ErrorActionPreference = 'Continue'
 & $gradle @gradleArgs 2>&1 | Tee-Object -FilePath $buildLog | ForEach-Object { $_ }
@@ -74,10 +101,10 @@ if ($gradleCode -ne 0) {
     exit $gradleCode
 }
 
-$apkSrc = Join-Path $workApp 'app\build\outputs\apk\debug\app-debug.apk'
-if (-not (Test-Path -LiteralPath $apkSrc)) { throw "构建完成但没找到 APK: $apkSrc" }
+$apkSrc = Join-Path $workApp 'app\build\outputs\apk\release\app-release.apk'
+if (-not (Test-Path -LiteralPath $apkSrc)) { throw "构建完成但没找到 release APK: $apkSrc" }
 $distDir = Join-Path $appDir 'dist'
 New-Item -ItemType Directory -Force -Path $distDir | Out-Null
 $apkDst = Join-Path $distDir 'Pomelo文创.apk'
 Copy-Item -LiteralPath $apkSrc -Destination $apkDst -Force
-Write-Host "== 构建成功: $apkDst ($([math]::Round((Get-Item -LiteralPath $apkDst).Length / 1MB, 2)) MB)"
+Write-Host "== 构建成功: $apkDst ($([math]::Round((Get-Item -LiteralPath $apkDst).Length / 1MB, 2)) MB, release 签名)"

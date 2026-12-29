@@ -96,7 +96,7 @@ def restart_backend():
         print(f"[{time.strftime('%H:%M:%S')}] 重启失败：找不到带 fastapi/uvicorn 依赖的 Python")
         return False
     env = dict(os.environ)
-    env.setdefault("POMELO_HOST", "0.0.0.0")
+    env.setdefault("POMELO_HOST", "127.0.0.1")
     env.setdefault("PYTHONIOENCODING", "utf-8")
     try:
         with open(LOG_OUT, "ab") as out, open(LOG_ERR, "ab") as err:

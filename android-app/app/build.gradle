@@ -20,6 +20,12 @@ tasks.register("stagePomeloAssets", Sync) {
     from(new File(pomeloRoot, "backend")) {
         into "pomelo/backend"
         exclude "api_keys.json"
+        exclude "model_roles.json"
+        exclude "onboarded.txt"
+        exclude "*.spec"
+        exclude "check.py"
+        exclude "test_engine.py"
+        exclude "*.bat"
         exclude "tests/**"
         exclude "**/__pycache__/**"
         exclude "**/*.pyc"
@@ -28,11 +34,7 @@ tasks.register("stagePomeloAssets", Sync) {
         exclude "build/**"
         exclude "dist/**"
     }
-    from(new File(pomeloRoot, "projects")) {
-        into "pomelo/projects"
-        exclude "**/__pycache__/**"
-        exclude "**/*.pyc"
-    }
+    // 不打包本机 projects/：避免个人书稿随公开 APK 泄露；首次启动由 App 创建空书库
 }
 
 android {
@@ -43,8 +45,8 @@ android {
         applicationId "com.pomelo.wenchuang"
         minSdk 24
         targetSdk 34
-        versionCode 4
-        versionName "1.3"
+        versionCode 5
+        versionName "1.4"
 
         ndk {
             // arm64-v8a：真机；x86_64：本机模拟器验证用
@@ -58,12 +60,30 @@ android {
         }
     }
 
+    signingConfigs {
+        release {
+            def propsFile = rootProject.file("keystore.properties")
+            if (propsFile.exists()) {
+                def props = new Properties()
+                propsFile.withInputStream { props.load(it) }
+                storeFile rootProject.file(props.getProperty("storeFile"))
+                storePassword props.getProperty("storePassword")
+                keyAlias props.getProperty("keyAlias")
+                keyPassword props.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         debug {
             minifyEnabled false
         }
         release {
             minifyEnabled false
+            def propsFile = rootProject.file("keystore.properties")
+            if (propsFile.exists()) {
+                signingConfig signingConfigs.release
+            }
         }
     }
 
@@ -80,7 +100,7 @@ tasks.named("preBuild").configure {
 // Chaquopy：把 Python 解释器和下列依赖一起打进 APK。
 // 说明：原代码只用到 pydantic 的基础 BaseModel，用纯 Python 的 pydantic 1.10.27
 // 即可完全兼容（pydantic 2 依赖原生 pydantic-core，目前没有 Android 轮子）。
-def buildPythonExe = project.findProperty("buildPython") ?: "C:/Users/Pomelo/AppData/Local/Doubao/User Data/sandbox_runtime/bases/443d029cf52a32ab98529bf54f395ce1/python/python.exe"
+def buildPythonExe = project.findProperty("buildPython") ?: (System.getenv("POMELO_BUILD_PYTHON") ?: "python")
 
 chaquopy {
     defaultConfig {

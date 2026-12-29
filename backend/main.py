@@ -17,6 +17,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from config import get_project_db, get_project_dir, PROJECTS_DIR, VERSION, KEYS_PATH, safe_project_name
+from security import (
+    get_auth_token, is_loopback_client, host_allowed, token_ok, is_static_path,
+)
 from database import crud
 from engine import engine as engine_module
 from engine.llm import chat
@@ -31,6 +34,8 @@ _sys.modules.setdefault("main", _sys.modules[__name__])
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 log = logging.getLogger("lingyun")
+PLATFORM = "android" if os.environ.get("POMELO_ANDROID") == "1" else ("windows" if os.name == "nt" else "desktop")
+_jobs_lock = threading.RLock()
 
 
 def _volumes_to_text(volumes) -> str:
@@ -191,6 +196,55 @@ app.add_middleware(
     allow_origins=["http://127.0.0.1:8000", "http://localhost:8000"],
     allow_methods=["*"], allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def security_middleware(request: Request, call_next):
+    """默认本机访问；局域网访问必须带访问令牌，并拒绝 DNS rebinding / 跨站写请求。"""
+    path = request.url.path
+    host = request.headers.get("host", "")
+    if not host_allowed(host):
+        return JSONResponse(status_code=400, content={"error": "非法 Host 请求头"})
+    # 跨站写请求保护：浏览器跨站表单/脚本通常带 Origin 或 Sec-Fetch-Site
+    if request.method not in ("GET", "HEAD", "OPTIONS") and path.startswith("/api/"):
+        origin = request.headers.get("origin", "")
+        if origin:
+            from urllib.parse import urlparse as _urlparse
+            o_host = _urlparse(origin).netloc.lower()
+            if o_host and o_host != host.lower():
+                return JSONResponse(status_code=403, content={"error": "跨站写请求被拒绝"})
+        if request.headers.get("sec-fetch-site", "").lower() == "cross-site":
+            return JSONResponse(status_code=403, content={"error": "跨站写请求被拒绝"})
+    # 应用层请求体上限（防止恶意超大 JSON 拖垮内存）
+    try:
+        if int(request.headers.get("content-length") or 0) > 64 * 1024 * 1024:
+            return JSONResponse(status_code=413, content={"error": "请求体超过 64MB 上限"})
+    except ValueError:
+        pass
+
+    client_host = request.client.host if request.client else ""
+    if not is_loopback_client(client_host):
+        if path in ("/health", "/api/health") or (request.method == "GET" and is_static_path(path)):
+            return await call_next(request)
+        supplied = request.cookies.get("pomelo_token") or ""
+        auth = request.headers.get("authorization", "")
+        if not supplied and auth.lower().startswith("bearer "):
+            supplied = auth[7:].strip()
+        if not supplied:
+            supplied = request.headers.get("x-pomelo-token", "")
+        if not supplied and request.method == "GET":
+            supplied = request.query_params.get("token", "")
+        if not token_ok(supplied):
+            return JSONResponse(status_code=401, content={
+                "error": "需要访问令牌：请从电脑端窗口复制带 ?token= 的局域网地址后打开"
+            })
+        if path == "/" and request.query_params.get("token"):
+            from fastapi.responses import RedirectResponse
+            resp = RedirectResponse(url="/", status_code=302)
+            resp.set_cookie("pomelo_token", get_auth_token(), httponly=True,
+                            samesite="strict", max_age=30 * 24 * 3600)
+            return resp
+    return await call_next(request)
 
 running_jobs: dict[str, dict] = {}
 
@@ -446,29 +500,42 @@ async def health():
         _t = _job.get("thread")
         if _t is None or not _t.is_alive():
             running_jobs.pop(_name, None)
-    return {"status": "ok", "version": VERSION,
+    return {"status": "ok", "version": VERSION, "platform": PLATFORM,
             "running": list(running_jobs.keys()),
             "stall_seconds": STALL_SECONDS}
 
 
 @app.get("/api/version")
 async def version():
-    return {"version": VERSION}
+    return {"version": VERSION, "platform": PLATFORM}
+
+
+@app.get("/api/capabilities")
+async def capabilities():
+    pdf_ok = False
+    try:
+        import reportlab  # noqa: F401
+        pdf_ok = True
+    except Exception:
+        pass
+    return {"pdf_export": pdf_ok, "platform": PLATFORM}
 
 
 @app.get("/api/lan-ip")
-async def lan_ip():
-    """返回局域网 IP，用于手机访问"""
+async def lan_ip(request: Request):
+    """返回局域网 IP（带一次性访问令牌展示，仅本机/已认证用户可读）"""
     import socket
     try:
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         s.connect(("8.8.8.8", 80))
         ip = s.getsockname()[0]
         s.close()
-        return {"ip": ip, "url": f"http://{ip}:8000"}
     except OSError as _exc:
         _diag.swallow(__name__, _exc, "取本机内网 IP 失败，回退 127.0.0.1")
-        return {"ip": "127.0.0.1", "url": "http://127.0.0.1:8000"}
+        return {"ip": "127.0.0.1", "url": f"http://127.0.0.1:{request.url.port or 8000}"}
+    port = request.url.port or int(os.environ.get("POMELO_PORT", "8000") or 8000)
+    token = get_auth_token()
+    return {"ip": ip, "url": f"http://{ip}:{port}/?token={token}", "token_required": True}
 
 
 @app.get("/api/genres")
@@ -1022,21 +1089,37 @@ async def stop_generate(req: StopRequest):
 
 @app.post("/api/restart")
 async def restart_backend():
-    """重启后端"""
+    """重启后端（Android 端由 WebView 壳管理，不支持进程内重启）。"""
+    if PLATFORM == "android":
+        raise HTTPException(400, "安卓端无需重启后端；如页面异常，请直接重新打开 App。")
     import os, sys, subprocess
-    # 停止所有正在运行的任务
-    for job in running_jobs.values():
+    jobs = list(running_jobs.values())
+    for job in jobs:
         job["stop_event"].set()
+    # 给正在收尾的任务一点时间，避免粗暴退出留下半写入状态
+    for job in jobs:
+        th = job.get("thread")
+        if th is not None and th.is_alive():
+            try:
+                th.join(timeout=3)
+            except Exception:
+                pass
     # 延迟重启：用 subprocess 启动新进程，然后退出当前进程
     def _restart():
         import time
         time.sleep(2)
-        # 启动新进程
-        subprocess.Popen([sys.executable] + sys.argv, cwd=os.getcwd())
-        # 退出当前进程
+        cmd = [sys.executable]
+        if not getattr(sys, "frozen", False):
+            cmd.append(sys.argv[0])
+        cmd.extend(sys.argv[1:])
+        try:
+            subprocess.Popen(cmd, cwd=os.getcwd())
+        except Exception as e:
+            log.error("重启后端失败: %s", e)
+            return
         os._exit(0)
     threading.Thread(target=_restart, daemon=True).start()
-    return {"status": "restarting"}
+    return {"status": "restarting", "platform": PLATFORM}
 
 
 # ===== SSE =====
@@ -2260,6 +2343,13 @@ def _parse_epub_stdlib(raw: bytes) -> str:
     import zipfile
 
     with zipfile.ZipFile(io.BytesIO(raw)) as zf:
+        infos = zf.infolist()
+        if len(infos) > 2000:
+            raise HTTPException(413, "EPUB 文件条目过多，请拆分后再导入")
+        if sum(max(0, i.file_size) for i in infos) > 80 * 1024 * 1024:
+            raise HTTPException(413, "EPUB 解压后总大小过大，请拆分后再导入")
+        if any(i.compress_size > 0 and i.file_size / i.compress_size > 200 for i in infos):
+            raise HTTPException(413, "EPUB 压缩比异常，已拒绝导入")
         container = ET.fromstring(zf.read("META-INF/container.xml"))
         rootfile = None
         for el in container.iter():
@@ -2285,13 +2375,16 @@ def _parse_epub_stdlib(raw: bytes) -> str:
                 continue
             path = posixpath.normpath(posixpath.join(opf_dir, href)) if opf_dir else posixpath.normpath(href)
             try:
-                data = zf.read(path)
+                info = zf.getinfo(path)
             except KeyError:
                 # 兼容部分制作工具路径大小写差异
                 matches = [n for n in zf.namelist() if n.lower() == path.lower()]
                 if not matches:
                     continue
-                data = zf.read(matches[0])
+                info = zf.getinfo(matches[0])
+            if info.file_size > 5 * 1024 * 1024:
+                raise HTTPException(413, "EPUB 单章节文件过大，请拆分后再导入")
+            data = zf.read(info)
             if len(data) > 5 * 1024 * 1024:
                 raise HTTPException(413, "EPUB 单章节文件过大，请拆分后再导入")
             text = _strip_html_text(data)
@@ -2317,6 +2410,8 @@ def _parse_epub_text(raw: bytes) -> str:
         chapters, total = [], 0
         for item in book.get_items_of_type(ebooklib.ITEM_DOCUMENT):
             from bs4 import BeautifulSoup
+            if len(item.get_content()) > 5 * 1024 * 1024:
+                raise HTTPException(413, "EPUB 单章节文件过大，请拆分后再导入")
             soup = BeautifulSoup(item.get_content(), "html.parser")
             text = soup.get_text()
             if len(text) > 100:
@@ -2789,13 +2884,13 @@ if __name__ == "__main__":
     if not _os.environ.get("POMELO_NO_BROWSER"):
         threading.Timer(1.5, open_browser).start()
 
-    # 打印局域网地址，手机照着这个输（POMELO_HOST 可设 127.0.0.1 仅本机访问）
-    HOST = _os.environ.get("POMELO_HOST", "0.0.0.0")
+    # 默认仅本机访问；确需手机/局域网连接时设 POMELO_HOST=0.0.0.0，并通过带令牌的地址访问
+    HOST = _os.environ.get("POMELO_HOST", "127.0.0.1")
     if HOST == "0.0.0.0":
         try:
             _s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             _s.connect(("8.8.8.8", 80))
-            print(f"[Pomelo] 手机访问地址: http://{_s.getsockname()[0]}:{PORT}")
+            print(f"[Pomelo] 局域网访问地址（需令牌）: http://{_s.getsockname()[0]}:{PORT}/?token={get_auth_token()}")
             _s.close()
         except Exception as _exc:
             _diag.swallow(__name__, _exc)

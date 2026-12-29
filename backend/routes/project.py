@@ -27,11 +27,9 @@ async def list_chapters(name: str):
     pname = safe_project_name(name)
     # 优先从数据库读章节，包括 review_score
     try:
-        conn = crud.get_conn(get_project_db(name))
-        rows = conn.execute("SELECT chapter as num, title, word_count, review_score FROM chapters ORDER BY chapter").fetchall()
-        chapters = [dict(row) for row in rows]
-        conn.close()
-        return {"chapters": chapters}
+        with crud.db_session(get_project_db(name)) as conn:
+            rows = conn.execute("SELECT chapter as num, title, word_count, review_score FROM chapters ORDER BY chapter").fetchall()
+        return {"chapters": [dict(row) for row in rows]}
     except Exception:
         pass
     
@@ -53,9 +51,8 @@ async def list_chapters(name: str):
 
 @router.get("/{name}/chapters/{ch}")
 async def get_chapter(name: str, ch: int):
-    conn = crud.get_conn(get_project_db(name))
-    c = crud.get_chapter(conn, ch)
-    conn.close()
+    with crud.db_session(get_project_db(name)) as conn:
+        c = crud.get_chapter(conn, ch)
     return c or {}
 
 
@@ -146,11 +143,10 @@ async def get_emotion_arc(name: str):
     if arc:
         return {"arc": arc, "source": "truth"}
     try:
-        conn = crud.get_conn(get_project_db(name))
-        rows = conn.execute(
-            "SELECT chapter, word_count, review_score FROM chapters ORDER BY chapter ASC"
-        ).fetchall()
-        conn.close()
+        with crud.db_session(get_project_db(name)) as conn:
+            rows = conn.execute(
+                "SELECT chapter, word_count, review_score FROM chapters ORDER BY chapter ASC"
+            ).fetchall()
         series = [{"chapter": r["chapter"],
                    "score": r["review_score"] if r["review_score"] is not None else 5,
                    "words": r["word_count"] or 0} for r in rows]
@@ -162,18 +158,15 @@ async def get_emotion_arc(name: str):
 # ===== 人物 =====
 @router.get("/{name}/characters")
 async def list_characters(name: str):
-    conn = crud.get_conn(get_project_db(name))
-    chars = crud.list_characters(conn)
-    conn.close()
-    return chars
+    with crud.db_session(get_project_db(name)) as conn:
+        return crud.list_characters(conn)
 
 
 @router.get("/{name}/characters/{cid}")
 async def get_character(name: str, cid: str):
-    conn = crud.get_conn(get_project_db(name))
-    c = crud.get_character(conn, cid)
-    changes = crud.list_state_changes(conn, entity_id=cid)
-    conn.close()
+    with crud.db_session(get_project_db(name)) as conn:
+        c = crud.get_character(conn, cid)
+        changes = crud.list_state_changes(conn, entity_id=cid)
     return {**(c or {}), "state_changes": changes}
 
 
@@ -244,17 +237,15 @@ async def update_character(name: str, cid: str, data: dict):
 
 @router.get("/{name}/edit-history")
 async def get_edit_history(name: str):
-    conn = crud.get_conn(get_project_db(name))
-    rows = conn.execute("SELECT * FROM edit_history ORDER BY edited_at DESC LIMIT 50").fetchall()
-    conn.close()
+    with crud.db_session(get_project_db(name)) as conn:
+        rows = conn.execute("SELECT * FROM edit_history ORDER BY edited_at DESC LIMIT 50").fetchall()
     return {"history": [dict(r) for r in rows]}
 
 
 @router.get("/{name}/all-relationships")
 async def get_all_relationships(name: str):
-    conn = crud.get_conn(get_project_db(name))
-    rows = conn.execute("SELECT entity1_id as entity1, entity2_id as entity2, relation_type, strength FROM relationships").fetchall()
-    conn.close()
+    with crud.db_session(get_project_db(name)) as conn:
+        rows = conn.execute("SELECT entity1_id as entity1, entity2_id as entity2, relation_type, strength FROM relationships").fetchall()
     return {"relationships": [dict(r) for r in rows]}
 
 
@@ -263,78 +254,66 @@ async def get_all_relationships(name: str):
 @router.post("/{name}/foreshadow")
 async def add_foreshadow(name: str, data: dict):
     """手动加伏笔"""
-    conn = crud.get_conn(get_project_db(name))
-    conn.execute(
-        "INSERT INTO foreshadow_contracts (plant_chapter, plant_summary, type, strength, lifecycle, status) VALUES (?, ?, ?, ?, ?, 'active')",
-        (
-            data.get("plant_chapter", 1),
-            data.get("plant_summary", ""),
-            data.get("type", "plot"),
-            data.get("strength", "medium"),
-            data.get("lifecycle", "near-term")
+    with crud.db_session(get_project_db(name)) as conn:
+        conn.execute(
+            "INSERT INTO foreshadow_contracts (plant_chapter, plant_summary, type, strength, lifecycle, status) VALUES (?, ?, ?, ?, ?, 'active')",
+            (
+                data.get("plant_chapter", 1),
+                data.get("plant_summary", ""),
+                data.get("type", "plot"),
+                data.get("strength", "medium"),
+                data.get("lifecycle", "near-term")
+            )
         )
-    )
-    conn.commit()
-    conn.close()
+        conn.commit()
     return {"ok": True}
 
 
 @router.put("/{name}/foreshadow/{fid}/resolve")
 async def resolve_foreshadow(name: str, fid: int, data: dict):
     """手动回收伏笔"""
-    conn = crud.get_conn(get_project_db(name))
-    conn.execute(
-        "UPDATE foreshadow_contracts SET status = 'resolved', resolve_chapter = ?, resolve_summary = ? WHERE id = ?",
-        (data.get("resolve_chapter", 1), data.get("resolve_summary", ""), fid)
-    )
-    conn.commit()
-    conn.close()
+    with crud.db_session(get_project_db(name)) as conn:
+        conn.execute(
+            "UPDATE foreshadow_contracts SET status = 'resolved', resolve_chapter = ?, resolve_summary = ? WHERE id = ?",
+            (data.get("resolve_chapter", 1), data.get("resolve_summary", ""), fid)
+        )
+        conn.commit()
     return {"ok": True}
 
 
 # ===== 关系 =====
 @router.get("/{name}/relationships")
 async def list_relationships(name: str):
-    conn = crud.get_conn(get_project_db(name))
-    rels = crud.list_relationships(conn)
-    conn.close()
-    return rels
+    with crud.db_session(get_project_db(name)) as conn:
+        return crud.list_relationships(conn)
 
 
 # ===== 状态变化 =====
 @router.get("/{name}/state-changes")
 async def list_state_changes(name: str):
-    conn = crud.get_conn(get_project_db(name))
-    changes = crud.list_state_changes(conn)
-    conn.close()
-    return changes[:50]
+    with crud.db_session(get_project_db(name)) as conn:
+        return crud.list_state_changes(conn)[:50]
 
 
 # ===== 伏笔 =====
 @router.get("/{name}/foreshadows")
 async def list_foreshadows(name: str):
-    conn = crud.get_conn(get_project_db(name))
-    fs = crud.list_all_foreshadows(conn)
-    conn.close()
-    return fs
+    with crud.db_session(get_project_db(name)) as conn:
+        return crud.list_all_foreshadows(conn)
 
 
 # ===== 事件 =====
 @router.get("/{name}/events")
 async def list_events(name: str):
-    conn = crud.get_conn(get_project_db(name))
-    events = crud.list_events(conn)
-    conn.close()
-    return events
+    with crud.db_session(get_project_db(name)) as conn:
+        return crud.list_events(conn)
 
 
 # ===== 日志 =====
 @router.get("/{name}/logs")
 async def list_logs(name: str, limit: int = 50):
-    conn = crud.get_conn(get_project_db(name))
-    logs = crud.list_logs(conn, limit=max(1, min(limit, 500)))
-    conn.close()
-    return logs
+    with crud.db_session(get_project_db(name)) as conn:
+        return crud.list_logs(conn, limit=max(1, min(limit, 500)))
 
 
 # ===== 设定 =====

@@ -33,6 +33,7 @@ def start(base_dir, port=8000):
 
     # 只通过环境变量控制原启动入口监听本机回环地址，禁止手机之外访问。
     os.environ["POMELO_HOST"] = "127.0.0.1"
+    os.environ["POMELO_ANDROID"] = "1"
     os.environ["POMELO_PORT"] = str(int(port or 8000))
     os.environ["POMELO_NO_BROWSER"] = "1"
     os.environ.setdefault("PYTHONIOENCODING", "utf-8")

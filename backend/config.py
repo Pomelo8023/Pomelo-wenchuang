@@ -11,7 +11,7 @@ else:
 
 PROJECTS_DIR = ROOT / "projects"
 
-VERSION = "1.0.0"
+VERSION = "1.4.0"
 
 
 def keys_path() -> Path:

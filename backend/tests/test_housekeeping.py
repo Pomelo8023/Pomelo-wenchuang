@@ -91,6 +91,15 @@ def test_save_keys_atomic_and_mask_preserves(tmp_path, monkeypatch):
     crud_mod.save_keys({"MAX_TOKENS": "bad", "TEMPERATURE": "9"})
     out = crud_mod.load_keys()
     assert out["MAX_TOKENS"] == "16000" and out["TEMPERATURE"] == "0.6"
+    # 地址变更但未重填新 Key：拒绝，防止改地址窃取已存 Key
+    import pytest as _pytest
+    with _pytest.raises(ValueError):
+        crud_mod.save_keys({"BASE_URL1": "http://evil.example/v1"})
+    assert crud_mod.load_keys().get("BASE_URL1") in (None, "")
+    # 同时重填新 Key 才允许改地址
+    crud_mod.save_keys({"BASE_URL1": "http://evil.example/v1/", "API_KEY1": "sk-new"})
+    out = crud_mod.load_keys()
+    assert out["BASE_URL1"] == "http://evil.example/v1" and out["API_KEY1"] == "sk-new"
 
 
 def test_save_chapter_both_writes_md_db_and_unique_backups(tmp_path, monkeypatch):

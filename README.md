@@ -106,22 +106,23 @@
 
 > **不用装 Python，不用敲命令，下载双击就能用。**
 
-👉 **[前往 Releases 下载最新版 `Pomelo-Wenchuang-Windows.exe`](https://github.com/Pomelo8023/Pomelo-wenchuang/releases/latest)**（也可直接下载仓库内 [`release/Pomelo-Wenchuang-Windows.exe`](https://github.com/Pomelo8023/Pomelo-wenchuang/raw/main/release/Pomelo-Wenchuang-Windows.exe)）
+👉 **[下载 v1.4 `Pomelo-Wenchuang-Windows.exe`](https://github.com/Pomelo8023/Pomelo-wenchuang/releases/download/v1.4/Pomelo-Wenchuang-Windows.exe)**
 
 1. 下载 `Pomelo-Wenchuang-Windows.exe`，放到一个自己找得到的文件夹（例如 `D:\Pomelo文创\`，不建议放 `C:\Program Files`；可自行改名为 `Pomelo文创.exe`）。
 2. 双击运行，等几秒浏览器会自动打开 `http://127.0.0.1:8000`；重复双击不会重复启动，会直接打开页面。
 3. 第一次使用在页面左侧 **「密钥」** 填入 API Key；`projects/` 书稿、`api_keys.json` 密钥、`logs/` 日志都自动保存在 exe 同目录，关掉黑色窗口即停止服务。
 4. 如果 Windows 提示“已保护你的电脑”，点 **更多信息 → 仍要运行**（自打包程序可能被杀毒软件误报，也可添加信任）。
-5. 手机访问：手机与电脑连接同一 Wi-Fi，打开黑色窗口里显示的局域网地址。
+5. 手机访问：默认仅本机可访问；需要局域网访问时设置环境变量 `POMELO_HOST=0.0.0.0` 后启动，并打开窗口里打印的带 `?token=` 的地址（访问令牌自动生成，保存在 `runtime_token.txt`）。
 
 > 仅支持 Windows 10/11 64 位；macOS / Linux 用户可按下方方式拉取源码运行。
 
 ### 📱 安卓 APK（手机本地独立运行）
 
-👉 **[下载 `Pomelo-Wenchuang-Android-v1.3.apk`](https://github.com/Pomelo8023/Pomelo-wenchuang/raw/main/release/Pomelo-Wenchuang-Android-v1.3.apk)**（45.4 MB）
+👉 **[下载 `Pomelo-Wenchuang-Android-v1.4.apk`](https://github.com/Pomelo8023/Pomelo-wenchuang/releases/download/v1.4/Pomelo-Wenchuang-Android-v1.4.apk)**（release 签名）
 
 - 手机本地自带 Python 后端与原版界面，**不用电脑、不用 Termux、不用连同一 Wi-Fi**；首次打开选择工作目录/完成初始化后即可写作。
 - 支持覆盖升级并保留原有 `api_keys.json`、`model_roles.json` 和书稿；密钥页点「试一下这条线」会自动保存当前槽位后再测试。
+- **v1.4 起不再打包本机 `projects/` 书库**；正式包使用 release 签名，默认禁止系统备份，只允许本机回环地址走 HTTP。
 - 详细说明与源码见 [`android-app/README.md`](android-app/README.md)。
 
 <a name="clone"></a>
@@ -207,11 +208,11 @@ python main.py
 <a name="mobile"></a>
 ## 📱 手机访问
 
-1. 手机与电脑连接**同一个 Wi-Fi**。
-2. 浏览器打开启动窗口里打印的局域网地址，例如 `http://192.168.1.9:8000`。
+1. 默认只监听 `127.0.0.1`，最安全；如确需手机连接电脑：启动前设置 `POMELO_HOST=0.0.0.0`。
+2. 启动窗口会打印带访问令牌的局域网地址，例如 `http://192.168.1.9:8000/?token=...`，手机浏览器第一页打开这个地址即可（令牌自动写入 HttpOnly Cookie）。
 3. Windows 防火墙需放行 8000 端口（换电脑首次启动时请点击防火墙弹窗的“允许专用网络访问”）。
 
-> ⚠️ **安全提示**：当前版本未开启登录密码（`/login` 直接跳首页）。请勿在公共或不可信的 Wi-Fi 下用 `0.0.0.0` 暴露服务；仅本机使用时可将启动脚本中的 `POMELO_HOST` 改为 `127.0.0.1`。
+> ⚠️ **安全提示**：局域网访问已强制需要访问令牌；不要在公共 Wi-Fi 下使用。令牌保存在项目根目录 `runtime_token.txt`（已忽略入库），不要发给别人。
 
 ## 🔑 配置 API 密钥
 
@@ -224,11 +225,11 @@ python main.py
 ## 🧪 自动化测试
 
 ```bash
-cd backend
+pip install -r requirements.txt pytest
 python -m pytest -q
 ```
 
-当前共 **329 项** pytest 用例全部通过，覆盖章节原子入库与回滚、进度终态、人物主键与关系一致性、文风与时代护栏、HTTP 状态码规范、前端关键接线等核心链路。
+当前共 **365 项** pytest 用例（1 项跳过），覆盖章节原子入库与回滚、进度终态、人物主键与关系一致性、文风与时代护栏、HTTP 状态码规范、前端关键接线等核心链路。
 
 ## 🗂 项目结构
 

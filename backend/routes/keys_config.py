@@ -96,8 +96,8 @@ async def probe_key_slot(req: dict = None):
     结果写回该线路的 BEHAVIOR，之后清洗和参数自动按它走。"""
     from engine import model_probe
     slot = int((req or {}).get("slot") or 0)
-    if not slot:
-        raise HTTPException(400, "缺少 slot")
+    if slot < 1 or slot > 3:
+        raise HTTPException(400, "槽位必须是 1~3")
     # 考试要跑十几秒，丢到线程里，别把整个服务卡住
     return await asyncio.to_thread(model_probe.run, slot, True)
 
