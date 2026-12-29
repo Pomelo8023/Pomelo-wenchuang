@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>API 配置</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: -apple-system, sans-serif; background: #f5f5f5; padding: 16px; max-width: 600px; margin: 0 auto; }
+h1 { font-size: 18px; margin: 16px 0; }
+.card { background: #fff; border-radius: 12px; padding: 16px; margin-bottom: 12px; }
+.card h2 { font-size: 15px; margin-bottom: 12px; color: #333; }
+.card h2 .badge { font-size: 11px; padding: 2px 8px; border-radius: 10px; margin-left: 8px; }
+.badge-main { background: #2563eb; color: #fff; }
+.badge-backup { background: #e5e7eb; color: #666; }
+label { display: block; font-size: 13px; color: #666; margin: 8px 0 4px; }
+input { width: 100%; padding: 10px; border-radius: 8px; border: 1px solid #ddd; font-size: 14px; }
+button { width: 100%; padding: 12px; border-radius: 8px; border: none; font-size: 16px; cursor: pointer; margin-top: 12px; }
+.btn-primary { background: #2563eb; color: #fff; }
+a { color: #2563eb; text-decoration: none; font-size: 14px; }
+.tip { font-size: 12px; color: #999; margin-top: 4px; line-height: 1.5; }
+.divider { height: 1px; background: #eee; margin: 16px 0; }
+</style>
+</head>
+<body>
+<h1>API 配置</h1>
+<a href="/">← 返回</a>
+
+<div class="card">
+  <h2>主密钥 <span class="badge badge-main">必填</span></h2>
+  <label>API 地址（Base URL）</label>
+  <input id="base1" placeholder="https://open.bigmodel.cn/api/paas/v4">
+  <label>模型名（Model）</label>
+  <input id="model1" placeholder="glm-4-flash">
+  <label>API 密钥</label>
+  <input id="key1" type="password" placeholder="输入你的 API Key">
+</div>
+
+<div class="card">
+  <h2>备用密钥 1 <span class="badge badge-backup">可选</span></h2>
+  <label>API 地址（Base URL）</label>
+  <input id="base2" placeholder="https://api.siliconflow.cn/v1">
+  <label>模型名（Model）</label>
+  <input id="model2" placeholder="Qwen/Qwen2.5-7B-Instruct">
+  <label>API 密钥</label>
+  <input id="key2" type="password" placeholder="输入你的 API Key">
+</div>
+
+<div class="card">
+  <h2>备用密钥 2 <span class="badge badge-backup">可选</span></h2>
+  <label>API 地址（Base URL）</label>
+  <input id="base3" placeholder="https://api.deepseek.com/v1">
+  <label>模型名（Model）</label>
+  <input id="model3" placeholder="deepseek-chat">
+  <label>API 密钥</label>
+  <input id="key3" type="password" placeholder="输入你的 API Key">
+</div>
+
+<button class="btn-primary" onclick="save()">保存</button>
+
+<div class="tip" style="margin-top: 12px; line-height: 1.8;">
+  💡 说明：<br>
+  · 所有兼容 OpenAI 格式的接口都可以填（智谱、硅基流动、DeepSeek、通义千问、Kimi 等）<br>
+  · 主密钥是默认使用的，备用密钥在主密钥失败时自动切换<br>
+  · 留空的字段不会修改原有配置
+</div>
+
+<script src="/modal.js"></script>
+<script>
+async function load() {
+  const r = await fetch('/api/keys');
+  const keys = await r.json();
+  if (keys.BASE_URL1) document.getElementById('base1').value = keys.BASE_URL1;
+  if (keys.MODEL1) document.getElementById('model1').value = keys.MODEL1;
+  if (keys.API_KEY1) document.getElementById('key1').placeholder = '已配置（留空不修改）';
+  if (keys.BASE_URL2) document.getElementById('base2').value = keys.BASE_URL2;
+  if (keys.MODEL2) document.getElementById('model2').value = keys.MODEL2;
+  if (keys.API_KEY2) document.getElementById('key2').placeholder = '已配置（留空不修改）';
+  if (keys.BASE_URL3) document.getElementById('base3').value = keys.BASE_URL3;
+  if (keys.MODEL3) document.getElementById('model3').value = keys.MODEL3;
+  if (keys.API_KEY3) document.getElementById('key3').placeholder = '已配置（留空不修改）';
+}
+
+async function save() {
+  const body = {};
+  const b1 = document.getElementById('base1').value.trim();
+  const m1 = document.getElementById('model1').value.trim();
+  const k1 = document.getElementById('key1').value.trim();
+  const b2 = document.getElementById('base2').value.trim();
+  const m2 = document.getElementById('model2').value.trim();
+  const k2 = document.getElementById('key2').value.trim();
+  const b3 = document.getElementById('base3').value.trim();
+  const m3 = document.getElementById('model3').value.trim();
+  const k3 = document.getElementById('key3').value.trim();
+
+  if (b1) body.BASE_URL1 = b1;
+  if (m1) body.MODEL1 = m1;
+  if (k1) body.API_KEY1 = k1;
+  if (b2) body.BASE_URL2 = b2;
+  if (m2) body.MODEL2 = m2;
+  if (k2) body.API_KEY2 = k2;
+  if (b3) body.BASE_URL3 = b3;
+  if (m3) body.MODEL3 = m3;
+  if (k3) body.API_KEY3 = k3;
+
+  await fetch('/api/keys', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(body)
+  });
+  await myAlert('已保存', '提示');
+}
+
+load();
+</script>
+</body>
+</html>

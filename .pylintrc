@@ -1,0 +1,9 @@
+[MASTER]
+ignore = tests, web
+max-line-length = 200
+
+[MESSAGES CONTROL]
+disable = missing-module-docstring, missing-class-docstring, missing-function-docstring, too-few-public-methods, duplicate-code, too-many-lines, line-too-long
+
+[FORMAT]
+max-line-length = 200

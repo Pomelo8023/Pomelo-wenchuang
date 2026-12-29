@@ -1,0 +1,100 @@
+plugins {
+    id 'com.android.application'
+    id 'com.chaquo.python'
+}
+
+// 原项目根目录：android-app 的上一级目录。
+// 这里的打包方式不改动原项目任何一行代码：构建时只读取原 backend / projects / run_server.py。
+def pomeloRoot = rootProject.projectDir.parentFile
+def bundledAssets = layout.buildDirectory.dir("generated/pomeloAssets")
+
+// 把原项目原样放进 APK 的 assets/pomelo/ 目录：
+//   pomelo/backend/       原 Python 后端与 backend/web 原前端
+//   pomelo/projects/      现有书库（首次启动复制到应用私有目录，可正常读写）
+//   pomelo/run_server.py  原启动入口
+tasks.register("stagePomeloAssets", Sync) {
+    into bundledAssets
+    from(new File(pomeloRoot, "run_server.py")) {
+        into "pomelo"
+    }
+    from(new File(pomeloRoot, "backend")) {
+        into "pomelo/backend"
+        exclude "api_keys.json"
+        exclude "tests/**"
+        exclude "**/__pycache__/**"
+        exclude "**/*.pyc"
+        exclude "logs/**"
+        exclude "**/*.log"
+        exclude "build/**"
+        exclude "dist/**"
+    }
+    from(new File(pomeloRoot, "projects")) {
+        into "pomelo/projects"
+        exclude "**/__pycache__/**"
+        exclude "**/*.pyc"
+    }
+}
+
+android {
+    namespace 'com.pomelo.wenchuang'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.pomelo.wenchuang"
+        minSdk 24
+        targetSdk 34
+        versionCode 4
+        versionName "1.3"
+
+        ndk {
+            // arm64-v8a：真机；x86_64：本机模拟器验证用
+            abiFilters 'arm64-v8a', 'x86_64'
+        }
+    }
+
+    sourceSets {
+        main {
+            assets.srcDirs += [bundledAssets.get().asFile]
+        }
+    }
+
+    buildTypes {
+        debug {
+            minifyEnabled false
+        }
+        release {
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+tasks.named("preBuild").configure {
+    dependsOn("stagePomeloAssets")
+}
+
+// Chaquopy：把 Python 解释器和下列依赖一起打进 APK。
+// 说明：原代码只用到 pydantic 的基础 BaseModel，用纯 Python 的 pydantic 1.10.27
+// 即可完全兼容（pydantic 2 依赖原生 pydantic-core，目前没有 Android 轮子）。
+def buildPythonExe = project.findProperty("buildPython") ?: "C:/Users/Pomelo/AppData/Local/Doubao/User Data/sandbox_runtime/bases/443d029cf52a32ab98529bf54f395ce1/python/python.exe"
+
+chaquopy {
+    defaultConfig {
+        version = "3.13"
+        buildPython(buildPythonExe)
+        pip {
+            install("fastapi==0.115.12")
+            install("uvicorn==0.34.0")
+            install("pydantic==1.10.27")
+            install("requests==2.32.3")
+            install("python-multipart==0.0.20")
+        }
+        pyc {
+            src = false
+        }
+    }
+}

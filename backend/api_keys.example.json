@@ -1,0 +1,7 @@
+{
+  "BASE_URL1": "https://your-agnes-or-openai-compatible-endpoint/v1",
+  "MODEL1": "agnes-3.0-flash",
+  "API_KEY1": "sk-在这里填入你的密钥",
+  "MAX_TOKENS": "8192",
+  "TEMPERATURE": "0.8"
+}
