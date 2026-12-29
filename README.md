@@ -17,7 +17,7 @@
   <img alt="Vanilla JS" src="https://img.shields.io/badge/Frontend-Vanilla%20JS-F7DF1E?style=flat-square&logo=javascript&logoColor=black">
   <img alt="Tests" src="https://img.shields.io/badge/Tests-329%20passed-2e7d32?style=flat-square&logo=pytest&logoColor=white">
   <img alt="License" src="https://img.shields.io/badge/License-MIT-3da639?style=flat-square">
-  <a href="https://github.com/Pomelo8023/Pomelo-wenchuang/releases/latest"><img alt="Windows EXE" src="https://img.shields.io/badge/github/v/release/Pomelo8023/Pomelo-wenchuang?style=flat-square&logo=github&label=Windows%20EXE"></a>
+  <a href="https://github.com/Pomelo8023/Pomelo-wenchuang/releases/latest"><img alt="Windows EXE" src="https://img.shields.io/github/v/release/Pomelo8023/Pomelo-wenchuang?style=flat-square&logo=github&label=Windows%20EXE"></a>
   <img alt="Platform" src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-0078D6?style=flat-square&logo=windows&logoColor=white">
 </p>
 
@@ -75,7 +75,7 @@
     </td>
     <td width="50%" align="center" valign="top">
       <img src="docs/shots/feature-foreshadows.png" alt="伏笔追踪" width="100%">
-      <br><sub><b>伏笔追踪</b> · 埋在哪章、收没回收、隔了多少章</sub>
+      <br><sub><b>伏笔追踪</b> · 埋在哪章、收没收回、隔了多少章</sub>
     </td>
   </tr>
   <tr>
