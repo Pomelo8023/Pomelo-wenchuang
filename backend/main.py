@@ -1170,7 +1170,9 @@ async def stream(name: str, request: Request):
             while True:
                 if await request.is_disconnected():
                     break
-                await asyncio.sleep(0.4)
+                # 事件队列轻量轮询 0.25 秒，进度落库查询降到每 2 秒一次，
+                # 既降低多端同时连接时的 SQLite 压力，也保持事件推送延迟足够低。
+                await asyncio.sleep(0.25)
                 q = event_queues.get(name)
                 if q:
                     for evt in list(q):
@@ -1179,13 +1181,14 @@ async def stream(name: str, request: Request):
                             yield f"data: {json.dumps(evt, ensure_ascii=False)}\n\n"
                 # 每 12 秒发一次心跳，避免代理/浏览器掐断空闲连接
                 idle_ticks += 1
-                if idle_ticks >= 30:
+                if idle_ticks >= 48:
                     idle_ticks = 0
                     yield ": ping\n\n"
-                p = crud.get_progress(conn)
-                if p.get("status") in ("completed", "error", "paused", "stopped"):
-                    yield f"data: {json.dumps({'done': True}, ensure_ascii=False)}\n\n"
-                    break
+                if idle_ticks % 8 == 0:
+                    p = crud.get_progress(conn)
+                    if p.get("status") in ("completed", "error", "paused", "stopped"):
+                        yield f"data: {json.dumps({'done': True}, ensure_ascii=False)}\n\n"
+                        break
         except asyncio.CancelledError:
             pass
         finally:
