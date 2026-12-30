@@ -55,3 +55,6 @@ android-app/keystore.properties
 
 # 早期临时脚本（含旧密钥，不纳入版本库）
 scripts/archive/
+
+# 旧发布包已迁移到 GitHub Release，不再入库
+release/
