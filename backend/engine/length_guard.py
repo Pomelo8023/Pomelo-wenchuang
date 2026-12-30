@@ -494,9 +494,9 @@ def fix(text: str, lo: int, hi: int, chat, chapter: int = 1,
     # 偏短：只做局部扩写（不是另起炉灶重写整章）。明显偏短（低于下限 72%）时最多扩两轮；
     # 即使仍偏短也保留扩写后的稿子并记警告，绝不交给外层把整章判废重写。
     grew = False
-    if passes <= 1 and count(text) < int(lo * 0.72):
-        say(f"字数明显不足（{count(text)} 字 < 下限 {lo} 的 72%），改为最多两轮局部扩写（不整章重写）")
-        passes = 2
+    if passes <= 1 and count(text) < int(lo * 0.82):
+        say(f"字数明显不足（{count(text)} 字 < 下限 {lo} 的 82%），改为最多三轮局部扩写（不整章重写）")
+        passes = 3
     for i in range(passes):
         if stopped():
             break

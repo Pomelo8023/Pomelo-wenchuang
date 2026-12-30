@@ -52,3 +52,44 @@ def test_normalize_only_fixes_extreme_paragraph_and_sentence():
     long_para = "他抬头看了一眼走廊尽头那盏忽明忽暗的灯，" * 25
     r2 = rewrite.normalize("_no_project_", long_para)
     assert r2["log"] and max(len(p) for p in r2["draft"].split("\n\n")) < len(long_para)
+
+def test_balance_dialogue_quotes_fixes_missing_open_and_close():
+    from engine.postprocess import balance_dialogue_quotes
+    bad = ("检测到未登记情绪波动。”那声音像是磁带卡带后的刺耳噪音，带着一种机械的冷漠，“编号09，身份校验失败。\n"
+           "共鸣测试。”那只手举起了校徽，金属尖端指向林野，“将手覆盖在徽章表面。若频率吻合，校验通过。")
+    fixed, n = balance_dialogue_quotes(bad)
+    assert n == 2
+    lines = fixed.split("\n")
+    assert lines[0].startswith("“检测到未登记情绪波动。”") and lines[0].endswith("身份校验失败。”")
+    assert lines[1].startswith("“共鸣测试。”")
+    assert lines[1].endswith("校验通过。”")
+
+
+def test_balance_dialogue_quotes_keeps_normal_text_unchanged():
+    from engine.postprocess import balance_dialogue_quotes
+    ok = "林野站在门口。\n\n“别动。”他说，“把校徽放下。”"
+    assert balance_dialogue_quotes(ok) == (ok, 0)
+
+
+def test_title_clean_and_valid():
+    from engine.postprocess import _clean_title_candidate, _valid_title
+    assert _clean_title_candidate("第1章") == ""
+    assert not _valid_title(_clean_title_candidate("第12章"))
+    assert _clean_title_candidate("《瞳孔震颤》") == "瞳孔震颤"
+    assert _valid_title("瞳孔震颤")
+
+
+def test_final_gate_single_short_english_fragment_is_warning_not_block():
+    from engine import final_gate
+    draft = "林野贴着墙根往前走。" * 120 + "\n\n墙角传来一声 akh 的响动。" + "走廊里的灯忽明忽暗。" * 80
+    g = final_gate.check(draft, words_min=1500, words_max=2500)
+    assert not any("英文" in p for p in (g.get("problems") or []))
+    assert any("英文" in w for w in (g.get("warnings") or []))
+
+
+def test_final_gate_single_prompt_leak_is_warning_not_block():
+    from engine import final_gate
+    draft = "林野贴着墙根往前走。" * 120 + "\n\n任务单里写着今晚必须离开。" + "走廊里的灯忽明忽暗。" * 80
+    g = final_gate.check(draft, words_min=1500, words_max=2500)
+    assert not any("提示词" in p for p in (g.get("problems") or []))
+    assert any("提示词" in w for w in (g.get("warnings") or []))

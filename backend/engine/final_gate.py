@@ -316,7 +316,13 @@ def check(draft: str, words_min: int = 0, words_max: int = 0,
         problems.append(f"标题/场景标记泄漏 {len(leaks)} 行（例：『{leaks[0][:28]}』）")
     _prompt_leaks = [m.group(0) for p in paras for m in PROMPT_LEAK.finditer(p)]
     if _prompt_leaks:
-        problems.append("提示词/工作单术语泄漏进正文：" + "、".join(dict.fromkeys(_prompt_leaks))[:30])
+        _pl_unique = list(dict.fromkeys(_prompt_leaks))
+        # 偶发一次“任务单里”这种元叙述词只记警告，避免全关模式下为一个词停掉整本书；
+        # 多次泄漏仍按硬伤拦截。
+        if len(_prompt_leaks) >= 2 or len(_pl_unique) >= 2:
+            problems.append("提示词/工作单术语泄漏进正文：" + "、".join(_pl_unique)[:30])
+        else:
+            warnings.append("提示词/工作单术语疑似泄漏（不拒收）：" + "、".join(_pl_unique)[:30])
 
     # 输出截断：模型撞到 max_tokens 会在句子中间断掉（验证本11 第1章结尾断在“却能换成您急需的”）
     _open_q = text.count("“") + text.count("「")
@@ -344,7 +350,13 @@ def check(draft: str, words_min: int = 0, words_max: int = 0,
         if _era_key not in ("era_7090", "ancient", "xianxia"):
             _en_hits = [w for w in _en_hits if w.upper() not in _MODERN_LATIN_ALLOW]
     if _en_hits:
-        problems.append("正文混入英文单词或标记：" + "、".join(dict.fromkeys(_en_hits))[:30])
+        _en_unique = list(dict.fromkeys(_en_hits))
+        # 单个短碎片（实测模型偶发吐出 "akh" 这种拟声/噪声）只警告，不为一个 3 字母碎片把整本书停掉；
+        # 真正成串英文或长英文单词仍按硬伤拦截。
+        if len(_en_unique) >= 3 or any((w.islower() and len(w) >= 4) or (w.isupper() and len(w) >= 2) for w in _en_unique):
+            problems.append("正文混入英文单词或标记：" + "、".join(_en_unique)[:30])
+        else:
+            warnings.append("正文混入疑似英文碎片（不拒收）：" + "、".join(_en_unique)[:30])
 
     # 重复中文标点（实测“，，”直接出现在导出成品里），一眼出戏
     _dup_punct = re.findall(r"[，、；：]{2,}|。{2,}", text)

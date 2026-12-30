@@ -1604,6 +1604,17 @@ def run_engine(project_name: str, total_chapters: int, on_event=None, stop_event
                                       "msg": f"落库前再清除残留 {len(_s3['dropped'])} 行"})
                         except Exception as _exc:
                             _diag.swallow(__name__, _exc)
+                        # 引号顺序/缺失用确定性标点修补，保证落库正文引号成对（不靠模型重写）
+                        try:
+                            from engine.postprocess import balance_dialogue_quotes as _bq
+                            _dq, _nq = _bq(state["draft"])
+                            if _nq:
+                                state["draft"] = _dq
+                                pp["draft"] = _dq
+                                emit({"type": "warning", "chapter": chapter,
+                                      "msg": f"自动补齐/纠正引号 {_nq} 处（只改标点）"})
+                        except Exception as _exc_q:
+                            _diag.swallow(__name__, _exc_q)
                         # ===== 落库前硬闸门：复读段 / 剧本化 / 标记泄漏 / 字数跑偏 / 主角缺席 / 人物世界观串台 / 必写节点 / 验收 =====
                         # 命中：回滚当前事务、本章不落库；已禁用整章重写，修不掉就停在本章（不自动另写一整章）
                         from engine import final_gate as _fgz

@@ -313,7 +313,8 @@ def build_review(chapter: int, contract: ChapterContract | dict | None, draft: s
     # 只把“稿子坏了/串台/截断”当硬拦；可由人工或后续精修处理的软质量问题降级为警告，
     # 避免设置全关或单个节点/套话/打分项把整本书卡停（实测全关第2/7/8章因此中断）。
     _soft_gate = ("缺少任务单必写节点", "出现任务单禁写内容", "深度审核硬伤",
-                  "出现禁写词：", "世界观/时代违和", "题材串台")
+                  "出现禁写词：", "世界观/时代违和", "题材串台",
+                  "结尾像复述/总结前文", "引号不配对", "标点重复", "对话占比")
     if gate and gate.get("problems"):
         report.findings["gate_problems"] = list(gate.get("problems") or [])
         if final:

@@ -55,6 +55,65 @@ def _retry_empty_extraction(draft: str, stop_check=None) -> dict:
         return {}
 
 
+
+
+def _balance_pair(s: str, op: str, cl: str) -> tuple[str, int]:
+    """只修标点：把“先说后引号错位/漏引号”的段落补齐，不改一个字正文。"""
+    if op not in s and cl not in s:
+        return s, 0
+    depth = 0
+    need_prefix = False
+    for ch in s:
+        if ch == op:
+            depth += 1
+        elif ch == cl:
+            if depth == 0:
+                need_prefix = True
+            else:
+                depth -= 1
+    out = s
+    changed = 0
+    if need_prefix:
+        out = op + out
+        changed += 1
+    if depth > 0:
+        out = out + cl * depth
+        changed += 1
+    return out, changed
+
+
+def balance_dialogue_quotes(text: str) -> tuple[str, int]:
+    """确定性修补引号顺序/缺失，例如『判定权在我。”……“抹杀权。』这类漏开头/漏收尾。"""
+    paras = (text or "").split("\n")
+    fixed = 0
+    out = []
+    for p in paras:
+        if not p.strip():
+            out.append(p)
+            continue
+        q, c1 = _balance_pair(p, "“", "”")
+        q, c2 = _balance_pair(q, "「", "」")
+        if c1 or c2:
+            fixed += 1
+        out.append(q)
+    return "\n".join(out), fixed
+
+
+def _clean_title_candidate(raw: str) -> str:
+    t = str(raw or "").strip().splitlines()[0] if str(raw or "").strip() else ""
+    t = t.strip().strip('#《》“”"\' \t')
+    t = re.sub(r"^第\s*\d+\s*章[\s：:·、-]*", "", t).strip()
+    return t
+
+
+def _valid_title(t: str) -> bool:
+    if not t or len(t) < 2 or len(t) > 14:
+        return False
+    if re.match(r"^第\d+章$", t):
+        return False
+    return not any(x in t for x in "{}[]\n\r\t\"：:")
+
+
 def postprocess_chapter(draft: str, brief: str, beat: dict, words_min: int = 0, words_max: int = 99999, stop_check=None, forbidden_words: str = "") -> dict:
     """一次调用输出所有需要的结构化结果，省 3 次 LLM 往返"""
 
@@ -86,6 +145,8 @@ def postprocess_chapter(draft: str, brief: str, beat: dict, words_min: int = 0, 
 
     # 7道门去AI味
     draft = deslop(draft)
+    # 引号顺序/缺失是确定性标点错误：直接补标点，不交给模型重写
+    draft, _quote_fixed = balance_dialogue_quotes(draft)
     # AI味评分（存进结果，界面和日志都能看到，别算完就丢）
     ai = ai_score(draft)
 
@@ -315,24 +376,38 @@ resolved_foreshadows 必须包含要回收的伏笔摘要；new_foreshadows 必�
 
     # 标题兜底：如果标题是空的或者是"第X章"，重新生成
     result.setdefault("ai_score", ai)
-    title = (result.get("title") or "").strip()
-    if not title or re.match(r'^第\d+章$', title) or title == "第4章":
-        try:
-            title_prompt = f"""根据以下章节内容，生成一个4-8字的网文标题，要有网文感，必须包含核心事件或悬念，不能用"第X章"。
+    title = _clean_title_candidate(result.get("title") or "")
+    if not _valid_title(title):
+        # 最多重新生成两次；第一次仍可能吐“第1章”，第二次改成更硬约束并放宽清洗后校验
+        for _ti in range(2):
+            try:
+                if _ti == 0:
+                    title_prompt = f"""根据以下章节内容，生成一个4-8字的网文标题，要有网文感，必须包含核心事件或悬念，不能用"第X章"。
 
 【章节内容】
 {draft[:1000]}
 
 直接输出标题，不要解释。"""
-            new_title = chat(messages=[{"role": "user", "content": title_prompt}],
-                           temperature=0.5, max_tokens=50, fast=True, role="judge", stage="title").strip()
-            # 只收像标题的：短、无 JSON 残留、不是"第X章"
-            if (new_title and len(new_title) <= 20 and "{" not in new_title
-                    and '"' not in new_title and "：" not in new_title
-                    and not re.match(r'^第\d+章$', new_title)):
-                result["title"] = new_title
-        except Exception as _exc:
-            _diag.swallow(__name__, _exc)
+                else:
+                    title_prompt = f"""只输出一个4到8个汉字的标题，概括下面这段小说正文的核心事件或悬念。
+禁止输出“第几章”，禁止标点、书名号、引号、解释和换行，只输出标题本身。
+
+【正文摘录】
+{draft[:700]}"""
+                new_title = chat(messages=[{"role": "user", "content": title_prompt}],
+                               temperature=0.7, max_tokens=30, fast=True, role="judge", stage="title").strip()
+                cand = _clean_title_candidate(new_title)
+                if _valid_title(cand):
+                    result["title"] = cand
+                    title = cand
+                    break
+            except Exception as _exc:
+                _diag.swallow(__name__, _exc)
+        if not _valid_title(title):
+            _ch = (beat or {}).get("chapter") if isinstance(beat, dict) else None
+            result["title"] = f"第{_ch}章" if _ch else "未命名"
+    else:
+        result["title"] = title
 
     # 兜底：如果events是空的！就用章节标题作为event！
     if not result.get("events"):
