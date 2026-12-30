@@ -59,3 +59,41 @@ def test_fix_clean_applies_before_validate():
     assert res["after"] >= 200
     assert "李响" in res["text"]
     assert "李响" in seen.get("text", "")
+
+def test_trim_too_many_selected_is_clamped_to_subset():
+    """模型一次挑太多句时，程序从已选编号里取子集，不判废重试也不重写整章。"""
+    src = "\n\n".join(f"第{i:02d}句" + "字" * 96 + "。" for i in range(1, 25))
+    assert lg.count(src) == 2424
+
+    def fake_chat(messages, **kw):
+        return "[" + ",".join(str(i) for i in range(1, 25)) + "]"
+
+    res = lg._trim_by_ids(fake_chat, src, 1800, 2200, 1, cut_min=240, cut_max=360)
+    new, ok, why = res
+    assert ok, why
+    assert 1800 <= lg.count(new) <= 2200
+    # 只删了模型选中的句子，且删掉 2–4 句（每句 100 字）
+    removed = 24 - len([p for p in new.split("\n\n") if p.strip()])
+    assert 2 <= removed <= 4
+
+
+def test_severely_short_default_passes_still_expands_locally():
+    """明显偏短（<下限72%）也走局部扩写，不能直接返回让外层整章重写。"""
+    calls = []
+
+    def fake_chat(messages, **kw):
+        calls.append(messages[0]["content"])
+        return "李响把收音机摆到桌上，拧开背板检查线圈，手指顺着铜线一点点找断点。" * 32
+
+    res = lg.fix("李响修收音机。" * 15, 1000, 1400, fake_chat, chapter=1, context="测试")
+    assert calls, "默认 passes 也应当尝试局部扩写"
+    assert res["fixed"]
+
+
+def test_final_gate_length_is_warning_not_blocking():
+    """字数偏差只记警告，不再作为落库拒收项。"""
+    from engine import final_gate as fg
+
+    r = fg.check("他走了。" * 20, 100, 2000)
+    assert r["ok"] is True, r["problems"]
+    assert any("字数" in w for w in r["warnings"])

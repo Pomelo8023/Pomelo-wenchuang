@@ -42,24 +42,19 @@ def test_writer_prompts_have_scene_transition_and_conflict_closure():
     assert "与此同时" in brief and "不要重演" in brief
 
 
-def test_trim_rejects_overshoot_then_retries():
+def test_trim_clamps_overshoot_instead_of_rejecting():
+    """模型挑多句时，程序取子集把删字量压回上限内，不判失败、不整章重写。"""
     base = "李响把收音机摆上木桌，袖口擦了擦灰。院子里铁锹响了一声。"
     src = "\n\n".join([base] * 15)   # 30 句，每句约 14–16 字，共约 420 字
-    n_sent = 30
     calls = {"n": 0}
 
     def fake_chat(messages, **kw):
         calls["n"] += 1
-        prompt = messages[1]["content"]
-        if calls["n"] == 1:
-            # 第1次挑走 22 句（约 300 多字），砍过头，远低于下限
-            return "[" + ",".join(str(i) for i in range(1, 23)) + "]"
-        assert "第2次提醒" in prompt
-        # 第2次删 10 句，落在 [lo,hi]
-        return "[" + ",".join(str(i) for i in range(1, 11)) + "]"
+        # 每次都把前 22 句全选中（远超本轮 cut_max），由程序截取刚好适配的子集
+        return "[" + ",".join(str(i) for i in range(1, 23)) + "]"
 
     res = lg.fix(src, 240, 300, fake_chat, chapter=1, passes=0, context="test")
-    assert calls["n"] >= 2
+    assert calls["n"] >= 1
+    assert res["fixed"], res
     assert res["after"] <= 300 and res["after"] >= 240
-    assert any(("砍过头" in x or "选句过多" in x or "选句太多" in x) for x in res["rejected"])
 

@@ -769,8 +769,7 @@ def run_engine(project_name: str, total_chapters: int, on_event=None, stop_event
 
                     draft = ""
                     write_ok = False
-                    # 写手最多 2 稿（首稿 + 1 次判废重写）：自检问题留给审核/落库闸门统一返修，
-                    # 避免“写手自检 3 稿 × 审稿重写 × 落库重写”叠乘把一章写成 8–10 稿。
+                    # 写手最多调用 2 次仅用于 API 异常重试；草稿一旦生成，绝不因字数/自检问题判废整章重写。
                     for attempt in range(2):
                         try:
                             char_count = [0]
@@ -836,24 +835,22 @@ def run_engine(project_name: str, total_chapters: int, on_event=None, stop_event
                                         _diag.swallow(__name__, _exc)
                             except Exception as _e_endg:
                                 _diag.swallow(__name__, _e_endg, "收尾裁切异常")
-                            # ===== 写稿自检（结构性）：主角缺席/世界观串台/复读 = 当场判废重试。
-                            # 字数四级处理（能改就改，改不了才重写）：
+                            # ===== 写稿自检（只改不重写）=====
+                            # 硬规则：草稿一旦生成，绝不因为字数偏长/偏短或结构自检问题判废整章重写。
                             #   合格带 ±10% 内 → 直接过；
-                            #   容差带 ±10%~±15% → 放行，记提示；
-                            #   修改带 ±15%~±75% → 先走字数护栏改（精简/整章扩写），改进容差带就收下，不整章重来；
-                            #   必重写线 ±75% 以外 → 直接判废重写（砍/补太多会伤筋动骨）。
-                            #   护栏改完仍出线 → 再重写。 =====
+                            #   超出合格带 → 让字数护栏做局部删句/局部扩写；
+                            #   护栏改后即使仍略偏长/偏短，也保留改后稿并记警告，交给落库局部修复；
+                            #   结构问题（重复、串台等）记警告，交落库局部修复；修不动则由闸门停止本章，
+                            #   不再自动另写一整章（保留作者已写内容，省 token、不丢好稿）。
                             _chk = {"ok": True, "problems": []}
                             _wlo_w, _whi_w = length_guard.range_of(canon)
                             _rlo_w, _rhi_w = length_guard.reject_of(canon)
-                            _rwlo_w, _rwhi_w = length_guard.rewrite_of(canon)
                             try:
                                 from engine import final_gate as _fgw
                                 _chk = _fgw.check(draft, 0, 0, canon=canon, plan=state.get("plan"))
                             except Exception as _exc:
                                 _diag.swallow(__name__, _exc)
                             _n_w = length_guard.count(draft)
-                            _need_rewrite = False
                             if not _chk["ok"]:
                                 _probs0 = list(_chk.get("problems") or [])
                                 if any(str(p).startswith(_DUP_PREFIXES) for p in _probs0):
@@ -864,19 +861,15 @@ def run_engine(project_name: str, total_chapters: int, on_event=None, stop_event
                                         _n_w = length_guard.count(draft)
                                         _chk = _fgw.check(draft, 0, 0, canon=canon, plan=state.get("plan"))
                             if not _chk["ok"]:
-                                _why = "；".join(_chk["problems"][:3])
-                                _need_rewrite = True
-                            elif _n_w < _rwlo_w or _n_w > _rwhi_w:
-                                _why = f"字数严重跑偏：{_n_w} 字，超出必重写线 {_rwlo_w}–{_rwhi_w}（目标 {_wlo_w}–{_whi_w}）"
-                                _need_rewrite = True
-                            elif (_n_w < _rlo_w or _n_w > _rhi_w) and not (int(_rlo_w * 0.945) <= _n_w <= int(_rhi_w * 1.03)):
-                                # 能改就改：先让字数护栏改（精简/整章扩写），不整章重来
+                                emit({"type": "warning", "chapter": chapter,
+                                      "msg": "写稿自检发现问题（" + "；".join(_chk["problems"][:2])[:120]
+                                             + "），不整章重写，交落库局部修复/闸门处理"})
+                            _fix_lo_g, _fix_hi_g = int(_rlo_w * 0.945), int(_rhi_w * 1.03)
+                            if not (_fix_lo_g <= _n_w <= _fix_hi_g):
                                 emit({"type": "processing", "chapter": chapter,
-                                      "msg": f"第{attempt + 1}稿字数 {_n_w} 超出容差带（{_rlo_w}–{_rhi_w}），先让护栏改一次，不整章重写"})
-                                _why = ""
+                                      "msg": f"第{attempt + 1}稿字数 {_n_w} 超出容差带（{_rlo_w}–{_rhi_w}），先做局部改稿（只改不整章重写）"})
                                 try:
-                                    # 记录这版稿已经跑过字数护栏：落库阶段若正文一字未改，不再对同一稿重复调用护栏，
-                                    # 避免一次扩写失败后被写稿自检和 commit_chapter 各烧一轮 length_expand。
+                                    # 记录这版稿已经跑过字数护栏：落库阶段若正文一字未改，不再重复调用护栏。
                                     state["_length_fix_attempted_draft"] = draft
                                     _lgw = length_guard.fix(
                                         draft, _wlo_w, _whi_w,
@@ -889,38 +882,31 @@ def run_engine(project_name: str, total_chapters: int, on_event=None, stop_event
                                     _fix_txt = (_lgw.get("text") or "").strip()
                                     _fix_n = length_guard.count(_fix_txt)
                                     _fix_chk = _fgw.check(_fix_txt, 0, 0, canon=canon, plan=state.get("plan")) if _fix_txt else {"ok": False, "problems": ["护栏无输出"]}
-                                    # 护栏改完落在容差带内就收；差一点点（下限宽容 5.5%、上限 3%）也算过关，
-                                    # 不为了几十个字把整稿判废重写（实测 1608 字差 92 字就再写一整章，多花 2.5 万 token）。
-                                    # 扩写没改出更多字、但原稿已在宽容线内时也放行并记警告，不再空转重写。
-                                    _fix_lo_g, _fix_hi_g = int(_rlo_w * 0.945), int(_rhi_w * 1.03)
-                                    if _fix_txt and _fix_chk["ok"] and _fix_lo_g <= _fix_n <= _fix_hi_g:
+
+                                    def _dist_to_band(_n):
+                                        return max(0, _wlo_w - _n, _n - _whi_w)
+
+                                    if _fix_txt and _fix_chk["ok"] and _fix_n and _dist_to_band(_fix_n) < _dist_to_band(_n_w):
                                         _changed = _fix_txt != draft
                                         if _changed:
                                             draft = _fix_txt
                                             _n_w = _fix_n
                                             _chk = _fix_chk
                                         emit({"type": "step", "chapter": chapter,
-                                              "msg": (f"护栏改稿成功：字数改到 {_n_w}" if _changed
-                                                      else f"护栏未能再扩写，但 {_fix_n} 字在宽容线 {_fix_lo_g}–{_fix_hi_g} 内")
-                                                     + "，不整章重写（记警告）"})
+                                              "msg": f"护栏局部改稿：字数从 {_lgw.get('before', _n_w)} 改到 {_n_w}（只改不整章重写）"})
+                                        if not (_fix_lo_g <= _n_w <= _fix_hi_g):
+                                            emit({"type": "warning", "chapter": chapter,
+                                                  "msg": f"护栏改后仍为 {_n_w} 字（目标 {_wlo_w}–{_whi_w}），保留改后稿并记警告，不整章重写"})
                                     else:
-                                        _why = f"护栏没把字数改回可接受区间（改后 {_fix_n} 字，可接受 {_rlo_w}–{_rhi_w}）"
-                                        if not _fix_chk["ok"]:
-                                            _why += "：" + "；".join(_fix_chk["problems"][:2])
-                                        _need_rewrite = True
+                                        _why_fix = "；".join((_fix_chk.get("problems") or [])[:2])
+                                        emit({"type": "warning", "chapter": chapter,
+                                              "msg": f"护栏未能把字数改到目标区间（当前 {_n_w} 字，目标 {_wlo_w}–{_whi_w}）"
+                                                     + (f"：{_why_fix[:60]}" if _why_fix else "")
+                                                     + "；保留原稿并记警告，不整章重写"})
                                 except Exception as _exc:
                                     _diag.swallow(__name__, _exc)
-                                    _why = f"护栏改稿异常：{str(_exc)[:60]}"
-                                    _need_rewrite = True
-                            if _need_rewrite:
-                                print(f"[WRITE_RETRY] 第{chapter}章 第{attempt+1}稿判废：{_why[:220]}", flush=True)
-                                if attempt < 1 and state.get("draft_generations", 0) < MAX_DRAFTS_PER_CHAPTER:
                                     emit({"type": "warning", "chapter": chapter,
-                                          "msg": f"第{attempt + 1}稿草稿不合格（{_why[:100]}），判废重写"})
-                                    brief = brief + f"\n\n【上一稿被打回的问题（这一稿必须修正）】\n{_why}\n（上一稿 {_n_w} 字，字数要落在 {_wlo_w}–{_whi_w} 字，不许提前收尾，也不许写超）"
-                                    continue
-                                emit({"type": "warning", "chapter": chapter,
-                                      "msg": f"2 稿草稿都没过写稿自检（{_why[:80]}），按最后一稿进审核，由审核/落库闸门兜底"})
+                                          "msg": f"护栏局部改稿异常（{str(_exc)[:60]}），保留原稿，不整章重写"})
                             write_ok = True
                             emit({"type": "step", "chapter": chapter, "msg": f"写入完成（{length_guard.count(draft)} 字）"})
                             break
@@ -1031,12 +1017,12 @@ def run_engine(project_name: str, total_chapters: int, on_event=None, stop_event
                         except Exception as _e:
                             emit({"type": "warning", "chapter": chapter, "msg": f"指纹校验异常：{str(_e)[:60]}"})
 
-                    # ===== 离题硬约束：主角整章没出现，判废进闸门重写一次 =====
+                    # ===== 离题硬约束：主角整章没出现，记录问题交给落库闸门（不再整章重写）=====
                     try:
                         _pn0 = (canon.get("protagonist_name") or canon.get("protagonist") or "").strip()
                         if _pn0 and _pn0 not in state["draft"]:
                             emit({"type": "warning", "chapter": chapter,
-                                  "msg": f"正文没出现主角「{_pn0}」，判废重写"})
+                                  "msg": f"正文没出现主角「{_pn0}」，记录问题，交落库局部修复/闸门（不整章重写）"})
                             issues.append(f"正文没出现主角「{_pn0}」")
                             try:
                                 from engine import incidents as _inc0
@@ -1046,7 +1032,7 @@ def run_engine(project_name: str, total_chapters: int, on_event=None, stop_event
                     except Exception as _e:
                         print(f"[OFFTOPIC GATE] skipped: {type(_e).__name__}: {_e}", flush=True)
 
-                    # ===== 时代/世界观硬约束：命中就进闸门重写（不是只告警）=====
+                    # ===== 时代/世界观硬约束：先机械改写，仍命中则记录交给落库闸门（不再整章重写）=====
                     _era_hits = []
                     try:
                         from engine import era_guard as _eg2
@@ -1072,34 +1058,26 @@ def run_engine(project_name: str, total_chapters: int, on_event=None, stop_event
                     except Exception as _e:
                         emit({"type": "warning", "chapter": chapter, "msg": f"时代校验异常：{str(_e)[:50]}"})
 
-                    if issues and state.get("retry_count", 0) < 1 and state.get("draft_generations", 0) < MAX_DRAFTS_PER_CHAPTER:
-                        print(f"[REVIEW_RETRY] 第{chapter}章 审稿触发重写：{'；'.join(str(x) for x in issues[:3])[:220]}", flush=True)
-                        state["retry_count"] = state.get("retry_count", 0) + 1
-                        state["gate_feedback"] = "；".join(str(x) for x in issues[:5])
-                        state["has_current_draft"] = False
-                        state["is_reviewed"] = False  # 新草稿必须重新审，否则会无限重写
-                        state["review_passed"] = False
+                    # 审稿硬伤不再整章重写：只记录问题交给落库阶段的“一次性局部修复 + 唯一闸门”。
+                    if issues:
+                        state.setdefault("gate_issues", []).extend(issues)
+                        print(f"[REVIEW_ISSUES] 第{chapter}章 审稿发现问题（不整章重写）：{'；'.join(str(x) for x in issues[:3])[:220]}", flush=True)
                         emit({"type": "warning", "chapter": chapter,
-                              "msg": f"闸门未过，重写一次：{'；'.join(issues[:3])}"})
-                    else:
-                        if issues:
-                            state.setdefault("gate_issues", []).extend(issues)
-                            emit({"type": "warning", "chapter": chapter,
-                                  "msg": f"闸门仍有问题但不再重写：{'；'.join(issues[:3])}"})
-                        # 重写完还犯：按替换表机械改掉，宁可措辞糙也不留穿帮
-                        try:
-                            from engine import era_guard as _eg3
-                            _left = _eg3.scan(state["draft"], canon)
-                            if _left:
-                                _new_text, _fixed = _eg3.autofix(state["draft"], canon)
-                                if _fixed:
-                                    state["draft"] = _new_text
-                                    _map = "；".join(f"{f['word']}→{f['suggest']}" for f in _fixed[:5])
-                                    emit({"type": "warning", "chapter": chapter,
-                                          "msg": f"仍不符合时代，已机械改写：{_map}"})
-                        except Exception as _e:
-                            emit({"type": "warning", "chapter": chapter, "msg": f"时代兜底改写失败：{str(_e)[:50]}"})
-                        state["review_passed"] = True
+                              "msg": f"审稿发现问题：{'；'.join(issues[:3])}；不整章重写，交落库局部修复/闸门处理"})
+                    # 仍不符合时代：按替换表机械改掉，宁可措辞糙也不留穿帮
+                    try:
+                        from engine import era_guard as _eg3
+                        _left = _eg3.scan(state["draft"], canon)
+                        if _left:
+                            _new_text, _fixed = _eg3.autofix(state["draft"], canon)
+                            if _fixed:
+                                state["draft"] = _new_text
+                                _map = "；".join(f"{f['word']}→{f['suggest']}" for f in _fixed[:5])
+                                emit({"type": "warning", "chapter": chapter,
+                                      "msg": f"仍不符合时代，已机械改写：{_map}"})
+                    except Exception as _e:
+                        emit({"type": "warning", "chapter": chapter, "msg": f"时代兜底改写失败：{str(_e)[:50]}"})
+                    state["review_passed"] = True
 
                 elif action == "wait_for_arbiter":
                     emit({"type": "warning", "chapter": chapter, "msg": "审查2次未通过，跳过本章"})
@@ -1150,11 +1128,11 @@ def run_engine(project_name: str, total_chapters: int, on_event=None, stop_event
                             _over_line = _vis_now < _rw_lo or _vis_now > _rw_hi
                             emit({"type": "processing", "chapter": chapter,
                                   "msg": f"字数超出容差带（{_vis_now} 字，可接受 {rmin_words}–{rmax_words}）"
-                                         + ("，且超出必重写线，先做最后一次护栏校正" if _over_line else "，开始校正")})
+                                         + ("，超出原重写线，改为多轮局部校正（不整章重写）" if _over_line else "，开始局部校正")})
                             _lg = None
                             if state.get("_length_fix_attempted_draft") == state["draft"]:
-                                # 同一版稿在写稿自检里已经跑过字数护栏且没改动，不再重复烧一轮 length_expand；
-                                # 仍不达标就交给落库闸门按既有规则重写，避免同一份短稿被两道关卡各改一次。
+                                # 同一版稿在写稿自检里已经跑过字数护栏且没改动，不再重复调用护栏；
+                                # 仍不达标就保留原稿并记警告（不整章重写），避免同一份稿被两道关卡重复改。
                                 emit({"type": "warning", "chapter": chapter,
                                       "msg": f"字数仍为 {_vis_now}（写稿阶段已做过护栏校正，同一稿不重复调用），交由闸门处理"})
                             else:
@@ -1622,7 +1600,7 @@ def run_engine(project_name: str, total_chapters: int, on_event=None, stop_event
                         except Exception as _exc:
                             _diag.swallow(__name__, _exc)
                         # ===== 落库前硬闸门：复读段 / 剧本化 / 标记泄漏 / 字数跑偏 / 主角缺席 / 人物世界观串台 / 必写节点 / 验收 =====
-                        # 命中：回滚当前事务、本章不落库；自动重写本章（最多两次），仍被拒才停在当前章
+                        # 命中：回滚当前事务、本章不落库；已禁用整章重写，修不掉就停在本章（不自动另写一整章）
                         from engine import final_gate as _fgz
                         _pp_missing = (pp.get("must_cover_check") or {}).get("missing") or []
                         if cov_sum and cov_sum.get("total"):
@@ -1728,96 +1706,22 @@ def run_engine(project_name: str, total_chapters: int, on_event=None, stop_event
                                     canon["story_bible"] = _bible_backup
                             except Exception as _exc:
                                 _diag.swallow(__name__, _exc)
-                            if (state.get("gate_rejects", 0) < 2
-                                    and state.get("draft_generations", 0) < MAX_DRAFTS_PER_CHAPTER):
-                                state["gate_rejects"] = state.get("gate_rejects", 0) + 1
-                                state["has_current_draft"] = False
-                                state["is_reviewed"] = False
-                                state["review_passed"] = False
-                                state["retry_count"] = 0
-                                state["gate_feedback"] = _rej
-                                # 连续两次被拒：最后一次机会不再硬重写同一张重任务单，
-                                # 自动把它压简单（2个必发生节点/最多3人/单一物件），降低模型写乱概率。
-                                if state.get("gate_rejects") == 2 and not state.get("plan_simplified"):
-                                    try:
-                                        from engine import plan_store as _psS
-                                        emit({"type": "step", "chapter": chapter,
-                                              "msg": "本章连续两次被闸门拒收，最后一次机会：先把任务单压简单（2个必发生节点、最多3人）再重写"})
-                                        _simp = director.simplify_beat(chapter, state.get("beat") or {}, canon, _rej,
-                                                       prev_handoff=_prev_handoff)
-                                        try:
-                                            if toggles.get("beat_lib", True):
-                                                beatlib.normalize(_simp)
-                                        except Exception as _exc:
-                                            _diag.swallow(__name__, _exc)
-                                        try:
-                                            _aud_s = director.plan_self_check(_simp, prev_handoff=_prev_handoff)
-                                            if not _aud_s.get("ok"):
-                                                _smsg = "；".join(_aud_s.get("issues", [])[:3])
-                                                emit({"type": "warning", "chapter": chapter,
-                                                      "msg": "压缩后的任务单仍有冲突，按冲突再压一次：" + _smsg[:90]})
-                                                _simp2 = director.simplify_beat(
-                                                    chapter, _simp, canon,
-                                                    _rej + "；上一版简化任务单仍有矛盾：" + _smsg,
-                                                    prev_handoff=_prev_handoff)
-                                                try:
-                                                    if toggles.get("beat_lib", True):
-                                                        beatlib.normalize(_simp2)
-                                                except Exception as _exc:
-                                                    _diag.swallow(__name__, _exc)
-                                                _aud2 = director.plan_self_check(_simp2, prev_handoff=_prev_handoff)
-                                                if _aud2.get("ok") or len(_aud2.get("issues") or []) <= len(_aud_s.get("issues") or []):
-                                                    _simp = _simp2
-                                                    _aud_s = _aud2
-                                        except Exception as _exc:
-                                            _diag.swallow(__name__, _exc)
-                                        # 兜底：简化单还有归属矛盾，就把章末落点钉死在"主角拿到结果"上，绝不让"谁拿着券"打架
-                                        if not _aud_s.get("ok", True):
-                                            _mh_s = [str(x).strip() for x in (_simp.get("must_happen") or []) if str(x).strip()]
-                                            if _mh_s:
-                                                _simp["ends_at"] = f"停在这一结果刚发生的画面上：{_mh_s[-1]}"
-                                                if isinstance(_simp.get("scenes"), list) and _simp["scenes"]:
-                                                    _simp["scenes"][-1]["transition"] = _mh_s[-1]
-                                                emit({"type": "step", "chapter": chapter,
-                                                      "msg": "简化任务单仍有冲突，已把章末落点钉在“主角拿到结果”上"})
-                                        _ws0, _ws1 = length_guard.target_of(canon)
-                                        state["plan"] = _psS.ensure_plan(proj_dir, chapter, _simp, _ws0, _ws1, force=True)
-                                        state["beat"] = state["plan"]
-                                        state["contract"] = _pipe.ChapterContract.from_plan(
-                                            state["plan"], chapter=chapter, canon=canon, prev_handoff=_prev_handoff)
-                                        state["plan_simplified"] = True
-                                        state.pop("_roleplay_text", None)  # 任务单换了，排演也要按新场景重来
-                                        _ms = state["beat"].get("must_happen") or []
-                                        emit({"type": "step", "chapter": chapter,
-                                              "msg": f"任务单已压缩为 {len(_ms)} 个必发生节点、{len(state['beat'].get('characters') or [])} 位出场人物"})
-                                    except Exception as _e_simp:
-                                        emit({"type": "warning", "chapter": chapter,
-                                              "msg": f"压缩任务单失败，仍按原任务单重写：{str(_e_simp)[:60]}"})
-                                emit({"type": "warning", "chapter": chapter,
-                                      "msg": f"落库闸门拒收（第{state['gate_rejects']}次），已回滚；自动重写本章：{_rej[:120]}"})
-                                try:
-                                    from engine import incidents as _inc_gz
-                                    _inc_gz.log(proj_dir, "GATE_REJECT", _rej[:200], "redo", chapter)
-                                except Exception as _exc:
-                                    _diag.swallow(__name__, _exc)
-                                continue
-                            # 三次仍被拒：不再跳过本章硬写后面（第1章缺了，第2章就会引用不存在的剧情，
-                            # 整本变成断头书；旧逻辑还会把只有1章的残本标成“全书完成”并导出）。
-                            # 结构口径：这一章不落库、立刻停在当前章，等补写/换模型/调设定后继续。
+                            # 硬规则：禁止整章重写。落库前的一次性局部修复已经跑过；修不掉就停在本章，
+                            # 回滚未落库草稿（不污染正文/记忆），不自动另写一整章，由用户决定手动改/补写。
                             try:
-                                from engine import incidents as _inc_gz2
-                                _inc_gz2.log(proj_dir, "GATE_REJECT_FINAL", _rej[:200], "abort", chapter)
+                                from engine import incidents as _inc_gz
+                                _inc_gz.log(proj_dir, "GATE_REJECT", _rej[:200], "abort", chapter)
                             except Exception as _exc:
                                 _diag.swallow(__name__, _exc)
                             emit({"type": "error", "chapter": chapter,
-                                  "msg": f"落库闸门未通过（本章重写预算已用尽/三次未过），本章不保存（已回滚）；已停止在第{chapter}章，不跳过、不导出残本：{_rej[:120]}"})
+                                  "msg": f"落库闸门未通过（已禁用整章重写，本章不保存、已回滚）；已停止在第{chapter}章，不跳过、不导出残本：{_rej[:140]}"})
                             state["is_committed"] = True
                             abort_book = True
                             consecutive_failures += 1
                             try:
                                 _prog.terminal_write(
                                     conn, status="stopped", current_step="chapter_failed",
-                                    last_error=f"第{chapter}章三次未过质检，停在当前章（未落库）：{_rej[:140]}")
+                                    last_error=f"第{chapter}章未过落库闸门，停在当前章（未落库）：{_rej[:140]}")
                             except Exception as _exc:
                                 _diag.swallow(__name__, _exc)
                             try:

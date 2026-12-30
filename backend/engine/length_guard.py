@@ -24,7 +24,9 @@ _MIN_GAIN = 60          # 一次改动少于这么多字，算没干活
 _CTX_CHARS = 1800       # 改稿时给模型的"本书设定与任务单"长度
 _MAX_TRIM_RATIO = 0.15  # 精简单次最多删全文的 15%（防止模型把精简做成"摘要"把一章砍半）
 _MIN_TRIM = 40          # 精简单次最少要删这么多字（少于此算没删动）
-_TRIM_TRIES = 2         # 一轮超长最多试 2 次小幅精简；再不行交落库闸门重写，避免反复空烧 token
+# 超长时最多做 4 轮局部选句精简（每轮最多删当前正文的 15%，只删句不改写）。
+# 不整章重写：即使护栏没能压进目标带，也保留改后稿并记警告。
+_TRIM_TRIES = 4
 
 
 def count(text: str) -> int:
@@ -267,12 +269,26 @@ def _trim_by_ids(chat, text, lo, hi, chapter, context="", validate=None, role="r
     ids = sorted({i for i in ids if 1 <= i <= len(flat)})
     if not ids:
         return text, False, "精简没选出句子（模型没给有效编号）"
-    picked = {flat[i - 1] for i in ids}
+    # 模型经常一次挑多（真机实测：上限 360 字却挑了 804/850 字）。
+    # 不再因此判失败重试，而是从它已经选中的句子里按顺序确定性地取一个不超过 cut_max 的子集，
+    # 尽量凑到 cut_min；只删模型认可的句子，不改写原文，也不多烧一次模型调用。
     cut = sum(count(flat[i - 1]) for i in ids)
+    if cut > cut_max:
+        kept_ids = []
+        picked_total = 0
+        for i in ids:
+            c = count(flat[i - 1])
+            if picked_total + c <= cut_max:
+                kept_ids.append(i)
+                picked_total += c
+                if picked_total >= cut_min:
+                    break
+        ids = kept_ids
+        cut = picked_total
+        if not ids:
+            return text, False, f"精简选中的句子都太长，无法在 {cut_max} 字内删句"
     if cut < max(20, int(cut_min * 0.6)):
         return text, False, f"精简选句太少（要求删 {cut_min}–{cut_max} 字，只挑了 {cut} 字）"
-    if cut > int(cut_max * 1.3) + 20:
-        return text, False, f"精简选句过多（挑了 {cut} 字，上限 {cut_max} 字）"
     keep_ids = set(ids)
     new_paras = []
     k = 0
@@ -368,15 +384,12 @@ def fix(text: str, lo: int, hi: int, chat, chapter: int = 1,
         say(f"字数超标（{count(text)} 字 > {hi}），开始小幅精简（单轮最多删 15%）")
         trim_loop()
 
-    # 偏短：只做整章扩写（默认最多一轮）。不再从章尾“续写一段”——实测续写会重演后文、打乱章末落点。
-    # 明显偏短（低于下限 80%，如目标 1800 却只有 1189 字）时扩写提示词很难一次补足，
-    # 实测连扩两轮只多 130 字还白烧 1.4 万 token；直接交给外层带着问题重写更省。
+    # 偏短：只做局部扩写（不是另起炉灶重写整章）。明显偏短（低于下限 72%）时最多扩两轮；
+    # 即使仍偏短也保留扩写后的稿子并记警告，绝不交给外层把整章判废重写。
     grew = False
-    # 只有短到补不回来（低于下限 72%，如目标 1800 却只有 1189/1290 字）才直接交给外层重写；
-    # 1390–1450 字这种差一两百字的稿子仍值得花 1 次扩写救回来，不应一刀切跳过导致整章重写。
     if passes <= 1 and count(text) < int(lo * 0.72):
-        say(f"字数明显不足（{count(text)} 字 < 下限 {lo} 的 80%），不做局部扩写，交给外层重写")
-        passes = 0
+        say(f"字数明显不足（{count(text)} 字 < 下限 {lo} 的 72%），改为最多两轮局部扩写（不整章重写）")
+        passes = 2
     for i in range(passes):
         if stopped():
             break
