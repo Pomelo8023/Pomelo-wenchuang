@@ -71,9 +71,8 @@ async def export_epub(name: str):
     db_path = get_project_db(safe)
     if not Path(db_path).exists():
         raise HTTPException(404, "项目不存在")
-    conn = crud.get_conn(db_path)
-    rows = conn.execute("SELECT chapter, title, content FROM chapters ORDER BY chapter").fetchall()
-    conn.close()
+    with crud.db_session(db_path) as conn:
+        rows = conn.execute("SELECT chapter, title, content FROM chapters ORDER BY chapter").fetchall()
     if not rows:
         raise HTTPException(404, "没有章节")
 
@@ -175,9 +174,8 @@ async def export_pdf(name: str):
     db_path = get_project_db(safe)
     if not Path(db_path).exists():
         raise HTTPException(404, "项目不存在")
-    conn = crud.get_conn(db_path)
-    rows = conn.execute("SELECT chapter, title, content FROM chapters ORDER BY chapter").fetchall()
-    conn.close()
+    with crud.db_session(db_path) as conn:
+        rows = conn.execute("SELECT chapter, title, content FROM chapters ORDER BY chapter").fetchall()
     if not rows:
         raise HTTPException(404, "没有章节")
 

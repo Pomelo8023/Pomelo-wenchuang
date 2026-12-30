@@ -246,7 +246,47 @@ async def security_middleware(request: Request, call_next):
             return resp
     return await call_next(request)
 
-running_jobs: dict[str, dict] = {}
+class _JobRegistry(dict):
+    """线程安全的任务登记表：生成线程、看门狗、健康探针和 API 会并发读写。"""
+
+    def __init__(self):
+        super().__init__()
+        self._lock = threading.RLock()
+
+    def get(self, key, default=None):
+        with self._lock:
+            return super().get(key, default)
+
+    def pop(self, key, *args):
+        with self._lock:
+            return super().pop(key, *args)
+
+    def __setitem__(self, key, value):
+        with self._lock:
+            super().__setitem__(key, value)
+
+    def __delitem__(self, key):
+        with self._lock:
+            super().__delitem__(key)
+
+    def __contains__(self, key):
+        with self._lock:
+            return super().__contains__(key)
+
+    def items(self):
+        with self._lock:
+            return list(super().items())
+
+    def keys(self):
+        with self._lock:
+            return list(super().keys())
+
+    def values(self):
+        with self._lock:
+            return list(super().values())
+
+
+running_jobs: _JobRegistry = _JobRegistry()
 
 # 生成卡死判定：这么长时间没有任何事件，就当它卡住了，自动暂停（可用环境变量覆盖）。
 # 正常一章 20~35 分钟，但每几分钟就有一次事件；整整 20 分钟一个事件都没有才算异常，
@@ -607,15 +647,6 @@ class KeysRequest(BaseModel):
     BASE_URL3: str = ""
     MODEL3: str = ""
     API_KEY3: str = ""
-    BASE_URL4: str = ""
-    MODEL4: str = ""
-    API_KEY4: str = ""
-    BASE_URL5: str = ""
-    MODEL5: str = ""
-    API_KEY5: str = ""
-    BASE_URL6: str = ""
-    MODEL6: str = ""
-    API_KEY6: str = ""
     MAX_TOKENS: str = ""
     TEMPERATURE: str = ""
     ZHIPU_KEY: str = ""
@@ -927,8 +958,7 @@ async def delete_project(name: str):
     _save_cleared_projects()
     
     # 清理running_jobs
-    if pname in running_jobs:
-        del running_jobs[pname]
+    running_jobs.pop(pname, None)
     
     return {"status": "deleted"}
 
