@@ -168,7 +168,6 @@ async def export_pdf(name: str):
     except ImportError:
         raise HTTPException(503, "PDF 导出需要可选组件 reportlab（安装后重启即可）；现在可先使用「导出 TXT / EPUB」。")
     from io import BytesIO
-    import os
 
     safe = safe_project_name(name)
     db_path = get_project_db(safe)

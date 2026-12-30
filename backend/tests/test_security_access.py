@@ -26,3 +26,14 @@ def test_auth_token_roundtrip(monkeypatch):
     assert security.token_ok("test-token-123")
     assert not security.token_ok("wrong")
     assert not security.token_ok("")
+
+
+def test_common_security_headers_present():
+    from fastapi.testclient import TestClient
+    import main
+    with TestClient(main.app) as client:
+        r = client.get("/health")
+    assert r.status_code == 200
+    assert r.headers.get("x-content-type-options") == "nosniff"
+    assert r.headers.get("x-frame-options") == "SAMEORIGIN"
+    assert r.headers.get("referrer-policy") == "no-referrer"

@@ -35,7 +35,6 @@ _sys.modules.setdefault("main", _sys.modules[__name__])
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 log = logging.getLogger("lingyun")
 PLATFORM = "android" if os.environ.get("POMELO_ANDROID") == "1" else ("windows" if os.name == "nt" else "desktop")
-_jobs_lock = threading.RLock()
 
 
 def _volumes_to_text(volumes) -> str:
@@ -222,10 +221,16 @@ async def security_middleware(request: Request, call_next):
     except ValueError:
         pass
 
+    def _with_headers(resp):
+        resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+        resp.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+        resp.headers.setdefault("Referrer-Policy", "no-referrer")
+        return resp
+
     client_host = request.client.host if request.client else ""
     if not is_loopback_client(client_host):
         if path in ("/health", "/api/health") or (request.method == "GET" and is_static_path(path)):
-            return await call_next(request)
+            return _with_headers(await call_next(request))
         supplied = request.cookies.get("pomelo_token") or ""
         auth = request.headers.get("authorization", "")
         if not supplied and auth.lower().startswith("bearer "):
@@ -244,7 +249,7 @@ async def security_middleware(request: Request, call_next):
             resp.set_cookie("pomelo_token", get_auth_token(), httponly=True,
                             samesite="strict", max_age=30 * 24 * 3600)
             return resp
-    return await call_next(request)
+    return _with_headers(await call_next(request))
 
 class _JobRegistry(dict):
     """线程安全的任务登记表：生成线程、看门狗、健康探针和 API 会并发读写。"""

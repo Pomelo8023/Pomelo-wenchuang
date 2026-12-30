@@ -162,7 +162,9 @@ function renderMarkdown(text) {
   html = html.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (m, t, u) => {
     const url = String(u).trim();
     const safeUrl = /^(https?:\/\/|mailto:|\/|#)/i.test(url) ? url : '#';
-    return '<a href="' + safeUrl + '" target="_blank" rel="noopener">' + t + '</a>';
+    // URL 已随正文转义 & < >，这里再转义引号，防止通过链接地址注入属性/脚本
+    const href = safeUrl.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    return '<a href="' + href + '" target="_blank" rel="noopener noreferrer">' + t + '</a>';
   });
   // 换行
   html = html.replace(/\n/g, '<br>');
@@ -1441,7 +1443,7 @@ function loadConsole() {
           const lastLog = logBox.lastChild;
           if (lastLog && lastLog.classList && lastLog.classList.contains('log-writing')) {
             const writingIcon = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8aae3c" stroke-width="2" style="display:inline;vertical-align:middle;margin-right:4px"><path d="M12 20h9M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>';
-            lastLog.innerHTML = writingIcon + `[${data.ts || ''}] 已写 ${data.chars} 字`;
+            lastLog.innerHTML = writingIcon + `[${esc(data.ts || '')}] 已写 ${Number(data.chars) || 0} 字`;
             return;
           }
         }
@@ -3817,9 +3819,9 @@ function drawWorldMap(data) {
         }
         modal.innerHTML = `
           <div style="background:var(--card);padding:24px;border-radius:16px;max-width:80%;max-height:80%;overflow-y:auto;border:1px solid var(--border)" onclick="event.stopPropagation()">
-            <h3 style="margin:0 0 12px 0;color:var(--accent)">${r.name}</h3>
-            <p style="margin:0 0 8px 0;font-size:14px;color:var(--text)">势力：${r.power || '未知'}</p>
-            <p style="margin:0;font-size:13px;color:var(--text-dim);line-height:1.6">${r.desc || '暂无描述'}</p>
+            <h3 style="margin:0 0 12px 0;color:var(--accent)">${esc(r.name)}</h3>
+            <p style="margin:0 0 8px 0;font-size:14px;color:var(--text)">势力：${esc(r.power || '未知')}</p>
+            <p style="margin:0;font-size:13px;color:var(--text-dim);line-height:1.6">${esc(r.desc || '暂无描述')}</p>
             <button onclick="document.getElementById('customModal').remove()" style="margin-top:16px;padding:8px 16px;border:none;border-radius:8px;background:var(--accent);color:var(--bg);cursor:pointer">关闭</button>
           </div>`;
         return;
@@ -3833,7 +3835,7 @@ function drawWorldMap(data) {
   const powers = {};
   regs.forEach(r => { powers[r.color] = r.power || ''; });
   Object.entries(powers).forEach(([color, power]) => {
-    legend.innerHTML += `<span style="display:flex;align-items:center;gap:4px"><span style="width:10px;height:10px;border-radius:50%;background:${color}"></span>${power}</span>`;
+    legend.innerHTML += `<span style="display:flex;align-items:center;gap:4px"><span style="width:10px;height:10px;border-radius:50%;background:${esc(color)}"></span>${esc(power)}</span>`;
   });
 }
 
@@ -4406,7 +4408,7 @@ async function fixLength() {
       const color = bad.length ? '#e8b25a' : '#7bc47f';
       prose = `<div class="hint" style="margin-top:6px;color:${color}">文风体检：句均 ${p.avg_sent} 字 · 碎句 ${Math.round(p.staccato_rate * 100)}% · 生活细节 ${p.life_per_k}/千字${bad.length ? '　·　' + bad.map(i => esc(i.msg)).join('；') : '　·　通过'}</div>`;
     }
-    out.innerHTML = `<div class="audit-head"><span class="audit-score">${r.before} → ${r.after}</span>
+    out.innerHTML = `<div class="audit-head"><span class="audit-score">${esc(r.before)} → ${esc(r.after)}</span>
       <span class="audit-sub">第 ${ch} 章${r.range ? '　目标 ' + r.range[0] + '–' + r.range[1] + ' 字' : ''}</span></div>${logs}${prose}`;
     if (typeof r.after === 'number') toast(`第 ${ch} 章：${r.before} → ${r.after} 字`);
     loadChapterList && loadChapterList();
@@ -6201,13 +6203,13 @@ function renderBench(d) {
   if (!box) return;
   const rows = (d && d.rows) || [];
   if (!rows.length) { box.innerHTML = '<div class="hint">还没有评测记录</div>'; return; }
-  box.innerHTML = `<div class="hint" style="margin-bottom:8px">第 ${d.chapter} 章 · ${d.words} 字/版 · ${d.at || ''}</div>` +
+  box.innerHTML = `<div class="hint" style="margin-bottom:8px">第 ${esc(d.chapter)} 章 · ${esc(d.words)} 字/版 · ${esc(d.at || '')}</div>` +
     rows.map((r, i) => {
       const score = (r.score === null || r.score === undefined) ? '--' : r.score;
       const cls = r.error ? 'bench-bad' : (Number(score) >= 7 ? 'bench-good' : 'bench-mid');
       return `<div class="bench-row" onclick="this.classList.toggle('open')">
         <div class="bench-head">
-          <span class="bench-model">${r.model || ('模型' + r.slot)}</span>
+          <span class="bench-model">${esc(r.model || ('模型' + r.slot))}</span>
           <span class="bench-score ${cls}">${r.error ? '失败' : score + ' 分'}</span>
           <span class="bench-meta">${r.words || 0} 字 · ${r.secs}s</span>
         </div>
@@ -6392,12 +6394,12 @@ async function runGolden() {
     if (!d.ok) { if (msg) msg.textContent = d.error || '失败'; return; }
     if (msg) msg.textContent = '';
     const rows = d.rows || [];
-    box.innerHTML = `<div class="hint" style="margin-bottom:8px">平均：审计 ${d.avg_score ?? '--'} 分 · 指纹 ${d.avg_style ?? '--'}</div>` +
+    box.innerHTML = `<div class="hint" style="margin-bottom:8px">平均：审计 ${esc(d.avg_score ?? '--')} 分 · 指纹 ${esc(d.avg_style ?? '--')}</div>` +
       rows.map(r => `<div class="bench-row"><div class="bench-head">
-        <span class="bench-model">第${r.chapter}章 · ${r.model || ('模型' + r.slot)}</span>
+        <span class="bench-model">第${esc(r.chapter)}章 · ${esc(r.model || ('模型' + r.slot))}</span>
         <span class="bench-score ${r.error ? 'bench-bad' : (Number(r.score) >= 7 ? 'bench-good' : 'bench-mid')}">${r.error ? '失败' : (r.score ?? '--') + ' 分'}</span>
         <span class="bench-meta">指纹 ${r.style ?? '--'} · ${r.words || 0} 字</span></div>
-        ${r.error ? `<div class="bench-ex">${r.error}</div>` : ''}</div>`).join('');
+        ${r.error ? `<div class="bench-ex">${esc(r.error)}</div>` : ''}</div>`).join('');
     await loadLibStatus();
   } catch (e) { if (msg) msg.textContent = '失败：' + e.message; }
 }
