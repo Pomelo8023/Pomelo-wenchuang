@@ -24,6 +24,9 @@ _MIN_GAIN = 60          # 一次改动少于这么多字，算没干活
 _CTX_CHARS = 1800       # 改稿时给模型的"本书设定与任务单"长度
 _MAX_TRIM_RATIO = 0.15  # 精简单次最多删全文的 15%（防止模型把精简做成"摘要"把一章砍半）
 _MIN_TRIM = 40          # 精简单次最少要删这么多字（少于此算没删动）
+_TRIM_CTX_CHARS = 600    # 精简时只带精简版任务单（不再每轮发 1800 字设定）
+_TRIM_POOL_CHARS = 1200  # 精简只把候选段落发给模型，最多约 1200 字，不再每次重发整章
+_EXPAND_CTX_CHARS = 600  # 局部扩写同样只带精简版任务单
 # 超长时最多做 4 轮局部选句精简（每轮最多删当前正文的 15%，只删句不改写）。
 # 不整章重写：即使护栏没能压进目标带，也保留改后稿并记警告。
 _TRIM_TRIES = 4
@@ -109,12 +112,12 @@ def rewrite_of(canon: dict) -> tuple[int, int]:
     return int(round(per * (1 - WORD_TOL_REWRITE))), int(round(per * (1 + WORD_TOL_REWRITE)))
 
 
-def _ctx(context: str) -> str:
+def _ctx(context: str, max_chars: int = _CTX_CHARS) -> str:
     c = (context or "").strip()
     if not c:
         return ""
     return ("【本书设定与任务单·改稿时必须严格遵守，一个字都不许换世界/换主角】\n"
-            + c[:_CTX_CHARS] + "\n\n")
+            + c[:max_chars] + "\n\n")
 
 
 def _check(validate, text: str) -> tuple[bool, str]:
@@ -220,6 +223,56 @@ def _split_para_sentences(text: str):
     return paras
 
 
+def _pick_trim_candidates(paras, cut_max: int) -> list:
+    """只挑最值得精简的候选段落（长、少对话、非短段），避免把整章句子清单发给模型。
+    返回段落下标列表（保持原顺序）；删句仍只删模型点名的句子，其余段落原样保留。"""
+    n = len(paras)
+    if n <= 1:
+        return list(range(n))
+    ranked = []
+    for i, p in enumerate(paras):
+        p_txt = "".join(p) if isinstance(p, (list, tuple)) else str(p or "")
+        ln = count(p_txt)
+        if ln <= 0:
+            continue
+        quotes = sum(p_txt.count(ch) for ch in ('“', '”', '「', '」', '"'))
+        # 长段落优先；口语对话多的段落少动（信息密度高、容易删出剧情断点）
+        score = ln + (50 if quotes == 0 else -quotes * 6) + (30 if ln >= 90 else 0)
+        ranked.append((score, i, ln))
+    ranked.sort(reverse=True)
+    pool_target = min(_TRIM_POOL_CHARS, max(int(cut_max * 2.2), 260))
+    chosen, total = [], 0
+    for _, i, ln in ranked:
+        if chosen and total >= pool_target:
+            break
+        if chosen and total + ln > _TRIM_POOL_CHARS + 300 and total >= cut_max + 80:
+            continue
+        chosen.append(i)
+        total += ln
+    if not chosen:
+        return list(range(n))
+    return sorted(set(chosen))
+
+
+def _pick_expand_para(paras, attempt: int = 1) -> int:
+    """选一处最适合写厚的段落：按章节长度比例的若干落点轮换，只改这一段，不重发整章。"""
+    if len(paras) <= 1:
+        return 0
+    order = (0.45, 0.25, 0.70, 0.12, 0.85, 0.60, 0.35, 0.55)
+    ratio = order[(max(1, int(attempt)) - 1) % len(order)]
+    total = sum(count(p) for p in paras)
+    target = total * ratio
+    cum, best, best_d = 0, 0, float("inf")
+    for i, p in enumerate(paras):
+        ln = count(p)
+        mid = cum + ln / 2.0
+        d = abs(mid - target)
+        if ln >= 20 and d < best_d:
+            best, best_d = i, d
+        cum += ln
+    return best
+
+
 def _select_prompt(flat, cur: int, hi: int, lo: int, cut_min: int, cut_max: int,
                    chapter: int, context: str = "", attempt: int = 1) -> str:
     lines = []
@@ -228,13 +281,14 @@ def _select_prompt(flat, cur: int, hi: int, lo: int, cut_min: int, cut_max: int,
     retry = ""
     if attempt > 1:
         retry = f"【第{attempt}次提醒】上一次挑的句数不够或删过头，这次请换一批句子、删够 {cut_min}–{cut_max} 字。\n"
-    return (f"{_ctx(context)}以下是小说第{chapter}章，现在 {cur} 字，超过上限 {hi} 字。\n"
+    return (f"{_ctx(context, _TRIM_CTX_CHARS)}以下是小说第{chapter}章，现在 {cur} 字，超过上限 {hi} 字。\n"
+            "下面只列出本章最值得精简的候选句子（来自几个长段落；其余段落保持原样，不会改动）。\n"
             "请从下面带编号的句子里挑出要删的句子，只输出编号的 JSON 数组（例如 [3, 12, 27]）。\n"
             f"要求：被挑中句子的字数总和在 {cut_min}–{cut_max} 字之间（最终全文落在 {lo}–{hi} 字）。\n"
             "优先删：重复的动作描写、解释性心理、同义反复的形容词、可有可无的过渡句；\n"
             "必须保留：剧情节点、对话里的关键信息、伏笔、人物名、地名、数字物证。\n"
             f"{retry}只输出 JSON 数组，不要解释、不要输出正文。\n\n"
-            "【本章句子清单】\n" + "\n".join(lines))
+            "【候选句子清单】\n" + "\n".join(lines))
 
 
 def _trim_by_ids(chat, text, lo, hi, chapter, context="", validate=None, role="reviser", clean=None,
@@ -247,37 +301,50 @@ def _trim_by_ids(chat, text, lo, hi, chapter, context="", validate=None, role="r
         cut_min = min(max(_MIN_TRIM, cur - hi + 30), max(1, cur - lo))
         cut_max = min(max(cut_min + 40, int(cur * _MAX_TRIM_RATIO)), max(cut_min, cur - lo))
     paras = _split_para_sentences(text)
-    flat = [s for para in paras for s in para]
-    if len(flat) < 4:
+    flat_all = [s for para in paras for s in para]
+    if len(flat_all) < 4:
         return text, False, "句子太少，无法选句精简"
+    # 只把候选段落里的句子发给模型（最多约 1200 字），不再每轮把整章 2000+ 字重发一遍。
+    cand_para_idx = set(_pick_trim_candidates(paras, cut_max))
+    entries = []  # (全章句子全局编号, 句子)
+    gk = 0
+    for pi, para in enumerate(paras):
+        for sent in para:
+            gk += 1
+            if pi in cand_para_idx:
+                entries.append((gk, sent))
+    if len(entries) < 2:
+        entries = [(i, s) for i, s in enumerate(flat_all, 1)]
+    prompt_flat = [s for _, s in entries]
     out = chat(messages=[
         {"role": "system", "content": "你是网文编辑，只挑选要删的句子编号，只输出 JSON 数组。"},
-        {"role": "user", "content": _select_prompt(flat, cur, hi, lo, cut_min, cut_max, chapter, context, attempt)},
-    ], temperature=0.2, max_tokens=800, role=role, stage="length_trim")
-    ids = []
+        {"role": "user", "content": _select_prompt(prompt_flat, cur, hi, lo, cut_min, cut_max, chapter, context, attempt)},
+    ], temperature=0.2, max_tokens=500, role=role, stage="length_trim")
+    local_ids = []
     try:
         raw = (out or "").strip()
         lb = raw.find("[")
         rb = raw.rfind("]")
         if lb >= 0 and rb > lb:
             arr = json.loads(raw[lb:rb + 1])
-            ids = [int(x) for x in arr if isinstance(x, (int, float, str)) and str(x).strip().lstrip("-").isdigit()]
+            local_ids = [int(x) for x in arr if isinstance(x, (int, float, str)) and str(x).strip().lstrip("-").isdigit()]
         else:
-            ids = [int(x) for x in re.findall(r"\d+", raw)]
+            local_ids = [int(x) for x in re.findall(r"\d+", raw)]
     except Exception:
-        ids = []
-    ids = sorted({i for i in ids if 1 <= i <= len(flat)})
+        local_ids = []
+    local_ids = sorted({i for i in local_ids if 1 <= i <= len(entries)})
+    ids = sorted({entries[i - 1][0] for i in local_ids})
     if not ids:
         return text, False, "精简没选出句子（模型没给有效编号）"
     # 模型经常一次挑多（真机实测：上限 360 字却挑了 804/850 字）。
     # 不再因此判失败重试，而是从它已经选中的句子里按顺序确定性地取一个不超过 cut_max 的子集，
     # 尽量凑到 cut_min；只删模型认可的句子，不改写原文，也不多烧一次模型调用。
-    cut = sum(count(flat[i - 1]) for i in ids)
+    cut = sum(count(flat_all[i - 1]) for i in ids)
     if cut > cut_max:
         kept_ids = []
         picked_total = 0
         for i in ids:
-            c = count(flat[i - 1])
+            c = count(flat_all[i - 1])
             if picked_total + c <= cut_max:
                 kept_ids.append(i)
                 picked_total += c
@@ -310,20 +377,60 @@ def _trim_by_ids(chat, text, lo, hi, chapter, context="", validate=None, role="r
     return new, True, ""
 
 
-def _expand(chat, text, lo, hi, chapter, context="", validate=None, role="writer", clean=None):
-    out = chat(messages=[
-        {"role": "system", "content": "你是网文作者，在不改剧情的前提下把章节写厚。"},
-        {"role": "user", "content": _expand_prompt(text, lo, hi, chapter, context)},
-    ], temperature=0.65, max_tokens=max(3000, int((hi or 2000) * 2.2)), role=role, stage="length_expand")
-    out = _preclean(clean, out)
-    good = count(out) - count(text) >= _MIN_GAIN and count(out) <= hi * 1.25
-    if not good:
+def _expand(chat, text, lo, hi, chapter, context="", validate=None, role="writer", clean=None,
+            attempt: int = 1):
+    """局部扩写：只挑一段发给模型写厚并替换该段，不再重发整章、也不再让模型输出整章。"""
+    paras = [p.strip() for p in (text or "").split("\n") if p.strip()]
+    if not paras:
         return text, False, ""
-    v_ok, v_reason = _check(validate, out)
+    cur = count(text)
+    idx = _pick_expand_para(paras, attempt)
+    block = paras[idx]
+    block_n = count(block)
+    need = max(80, lo - cur + 60)
+    target = block_n + need
+    prev_tail = paras[idx - 1][-100:] if idx > 0 else ""
+    next_head = paras[idx + 1][:100] if idx + 1 < len(paras) else ""
+    around = ""
+    if prev_tail:
+        around += f"【上一段结尾·只用来承接，不要改写】\n{prev_tail}\n"
+    if next_head:
+        around += f"【下一段开头·只用来衔接，不要改写】\n{next_head}\n"
+    prompt = f"""{_ctx(context, _EXPAND_CTX_CHARS)}以下是小说第{chapter}章中需要写厚的一段，全文现在 {cur} 字，低于 {lo} 字。
+请只把下面这一段写厚：从 {block_n} 字扩到约 {target} 字（多写 {need} 字左右，不要超过 {hi} 字）。
+{around}
+【要求】
+1. 只改这一段，把这一段写厚：加动作、神态、环境里的实物细节和对话来回；不许改剧情走向、不许加新人物、不许改结局；
+2. 这一段里已经发生的事、对话信息、人物名、地点、数字物证都要保留，不许删掉、不许换顺序；
+3. 不要复述上一段或下一段的内容，不要写“与此同时/另一边”，不要写章节标题、场景编号、“本章完”或总结；
+4. 直接输出扩写后的这一段正文，不要解释，不要输出其他段落。
+
+【原文段落开始】
+{block}
+【原文段落结束】"""
+    out = chat(messages=[
+        {"role": "system", "content": "你是网文作者，只把指定的一段写厚，不改剧情，不输出其他段落。"},
+        {"role": "user", "content": prompt},
+    ], temperature=0.65, max_tokens=max(600, min(int(target * 1.9) + 200, int((hi or 2000) * 1.5))),
+        role=role, stage="length_expand")
+    out = _preclean(clean, out)
+    out = re.sub(r"^```[a-zA-Z]*\s*", "", (out or "").strip())
+    out = out.replace("```", "").strip()
+    if not out or count(out) < block_n + 20:
+        return text, False, ""
+    # 防止模型不听话把整章或其他段也吐出来：替换段明显超过目标需求就丢弃
+    if count(out) > target + max(400, int(need * 0.8)):
+        return text, False, ""
+    new_paras = list(paras)
+    new_paras[idx] = out
+    new = "\n\n".join(new_paras)
+    n_new = count(new)
+    if n_new - cur < _MIN_GAIN or n_new > hi * 1.25:
+        return text, False, ""
+    v_ok, v_reason = _check(validate, new)
     if not v_ok:
         return text, False, v_reason
-    return out, True, ""
-
+    return new, True, ""
 
 def fix(text: str, lo: int, hi: int, chat, chapter: int = 1,
         emit=None, stop=None, passes: int = 1,
@@ -396,9 +503,10 @@ def fix(text: str, lo: int, hi: int, chat, chapter: int = 1,
         cur = count(text)
         if cur >= lo:
             break
-        say(f"字数不足（{cur} 字 < {lo}），整章扩写到 {lo} 字" +
+        say(f"字数不足（{cur} 字 < {lo}），局部扩写一段到约 {lo} 字（只改一段，不重发整章）" +
             ("（第2轮）" if i else ""))
-        text, ok, why = _expand(chat, text, lo, hi, chapter, context, validate, role, clean)
+        text, ok, why = _expand(chat, text, lo, hi, chapter, context, validate, role, clean,
+                                attempt=i + 1)
         method = "扩写"
         now = count(text)
         if ok and now > cur:

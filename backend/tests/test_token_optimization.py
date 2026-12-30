@@ -182,3 +182,53 @@ def test_save_token_usage_writes_row(tmp_path):
     assert c.execute("SELECT input_tokens,output_tokens,total_tokens,calls FROM token_usage WHERE chapter=3").fetchone() == (160, 35, 195, 2)
     c.close()
     assert eng.MAX_DRAFTS_PER_CHAPTER == 4
+
+def test_active_token_usage_exposes_budget_and_stage():
+    from engine import engine as eng
+    tr = llm.start_token_tracking(max_calls=18, max_tokens=100000)
+    tr.add(400, 100, 500, role="writer", stage="scene_write")
+    eng._ACTIVE_TOKEN_TRACKERS["_tok_test_book"] = {"chapter": 2, "tracker": tr}
+    try:
+        live = eng.active_token_usage("_tok_test_book")
+    finally:
+        eng._ACTIVE_TOKEN_TRACKERS.pop("_tok_test_book", None)
+        llm.stop_token_tracking()
+    assert live["total_tokens"] == 500
+    assert live["by_stage"]["scene_write"]["total_tokens"] == 500
+    assert live["budget"]["max_tokens"] == 100000 and live["budget"]["max_calls"] == 18
+
+
+def test_progress_endpoint_returns_stage_breakdown_and_recent_chapters(tmp_path, monkeypatch):
+    import config, main
+    from fastapi.testclient import TestClient
+    from database import crud
+    monkeypatch.setattr(config, "PROJECTS_DIR", tmp_path)
+    monkeypatch.setattr(main, "PROJECTS_DIR", tmp_path)
+    c = TestClient(main.app)
+    r = c.post("/api/projects", json={"name": "tok-book", "title": "测试"})
+    assert r.status_code in (200, 201), r.text
+    db = config.get_project_db("tok-book")
+    crud.init_db(db)
+    conn = crud.get_conn(db)
+    detail = json.dumps({"by_stage": {
+        "scene_write": {"calls": 3, "input_tokens": 3000, "output_tokens": 1200, "total_tokens": 4200},
+        "postprocess": {"calls": 1, "input_tokens": 2000, "output_tokens": 500, "total_tokens": 2500},
+    }}, ensure_ascii=False)
+    conn.execute("INSERT OR REPLACE INTO token_usage(chapter,input_tokens,output_tokens,total_tokens,calls,estimated_calls,detail_json) "
+                 "VALUES(?,?,?,?,?,?,?)", (2, 5000, 1700, 6700, 4, 0, detail))
+    conn.commit()
+    conn.close()
+    r = c.get("/api/projects/tok-book/progress")
+    assert r.status_code == 200, r.text
+    tu = r.json()["token_usage"]
+    assert tu["total_tokens"] == 6700 and tu["calls"] == 4
+    assert tu["by_stage"]["scene_write"]["total_tokens"] == 4200
+    assert tu["by_stage"]["postprocess"]["calls"] == 1
+    assert tu["recent_chapters"][0]["chapter"] == 2 and tu["recent_chapters"][0]["total_tokens"] == 6700
+    assert tu["budget"]["max_tokens"] == llm.DEFAULT_CHAPTER_TOKEN_BUDGET
+    assert tu["budget"]["max_calls"] == llm.DEFAULT_CHAPTER_CALL_BUDGET
+
+
+def test_default_token_budget_is_tightened():
+    assert 0 < llm.DEFAULT_CHAPTER_TOKEN_BUDGET <= 100000
+    assert 0 < llm.DEFAULT_CHAPTER_CALL_BUDGET <= 18

@@ -34,9 +34,9 @@ def _session() -> requests.Session:
 # 才按“中文约 1.5 字/token”估算并在结果里标记 estimated，不再用单次 brief/draft 糊弄。
 _token_tracker: contextvars.ContextVar = contextvars.ContextVar("pomelo_token_tracker", default=None)
 
-# 单章预算默认值：实测首稿约 10–11 次调用（规划1+排演1+写作1+后处理1+场记1–2+修复1+收尾守卫1），
-# 必须留出一整轮“闸门拒收→重写”的余量，否则一次正常返修就会撞预算停章；
-# 同时上限仍拦得住旧流程 20–46 次的失控。可通过环境变量覆盖；0 表示不限制。
+# 单章预算默认值：逐场景写作约 3 次 + 规划 1 + 排演 1 + 后处理 1 + 场记 1–2 + 局部修复 1；
+# 不再允许整章重写后，正常一章约 8–11 次调用；18 次 / 10 万 Token 足够正常返修，
+# 同时能在继续大量烧 Token 之前停下来，提示用户检查。可通过环境变量覆盖；0 表示不限制。
 def _env_int(name: str, default: int) -> int:
     try:
         return max(0, int(os.environ.get(name, default)))
@@ -44,8 +44,8 @@ def _env_int(name: str, default: int) -> int:
         return default
 
 
-DEFAULT_CHAPTER_CALL_BUDGET = _env_int("POMELO_CHAPTER_CALL_BUDGET", 24)
-DEFAULT_CHAPTER_TOKEN_BUDGET = _env_int("POMELO_CHAPTER_TOKEN_BUDGET", 160000)
+DEFAULT_CHAPTER_CALL_BUDGET = _env_int("POMELO_CHAPTER_CALL_BUDGET", 18)
+DEFAULT_CHAPTER_TOKEN_BUDGET = _env_int("POMELO_CHAPTER_TOKEN_BUDGET", 100000)
 
 
 class BudgetExceeded(BaseException):

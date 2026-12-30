@@ -1234,6 +1234,40 @@ async def get_progress(name: str):
             "COALESCE(SUM(total_tokens),0), COALESCE(SUM(calls),0), "
             "COALESCE(SUM(estimated_calls),0), COUNT(*) FROM token_usage"
         ).fetchone()
+        # 按阶段汇总全书已经落账的 Token，并带上最近章节明细（界面直接展示钱烧在哪一步）
+        by_stage = {}
+        recent = []
+        try:
+            drows = conn.execute(
+                "SELECT chapter,input_tokens,output_tokens,total_tokens,calls,estimated_calls,detail_json "
+                "FROM token_usage ORDER BY chapter DESC LIMIT 20"
+            ).fetchall()
+            for dr in drows:
+                detail = {}
+                try:
+                    detail = json.loads(dr[6] or "{}") if dr[6] else {}
+                except Exception:
+                    detail = {}
+                st = detail.get("by_stage") if isinstance(detail.get("by_stage"), dict) else {}
+                item = {"chapter": int(dr[0] or 0), "input_tokens": int(dr[1] or 0),
+                        "output_tokens": int(dr[2] or 0), "total_tokens": int(dr[3] or 0),
+                        "calls": int(dr[4] or 0), "estimated_calls": int(dr[5] or 0),
+                        "by_stage": st}
+                if len(recent) < 6:
+                    recent.append(item)
+                for k, v in st.items():
+                    cur = by_stage.setdefault(str(k), {"calls": 0, "input_tokens": 0,
+                                                        "output_tokens": 0, "total_tokens": 0})
+                    for f in ("calls", "input_tokens", "output_tokens", "total_tokens"):
+                        cur[f] += int((v or {}).get(f) or 0)
+        except Exception:
+            pass
+        try:
+            from engine import llm as _llm_mod
+            _budget = {"max_calls": int(_llm_mod.DEFAULT_CHAPTER_CALL_BUDGET or 0),
+                       "max_tokens": int(_llm_mod.DEFAULT_CHAPTER_TOKEN_BUDGET or 0)}
+        except Exception:
+            _budget = {"max_calls": 0, "max_tokens": 0}
         p["token_usage"] = {
             "input_tokens": int(trow[0] or 0),
             "output_tokens": int(trow[1] or 0),
@@ -1241,10 +1275,20 @@ async def get_progress(name: str):
             "calls": int(trow[3] or 0),
             "estimated_calls": int(trow[4] or 0),
             "chapters": int(trow[5] or 0),
+            "by_stage": by_stage,
+            "recent_chapters": recent,
+            "budget": _budget,
         }
     except Exception:
+        try:
+            from engine import llm as _llm_mod
+            _budget = {"max_calls": int(_llm_mod.DEFAULT_CHAPTER_CALL_BUDGET or 0),
+                       "max_tokens": int(_llm_mod.DEFAULT_CHAPTER_TOKEN_BUDGET or 0)}
+        except Exception:
+            _budget = {"max_calls": 0, "max_tokens": 0}
         p["token_usage"] = {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0,
-                            "calls": 0, "estimated_calls": 0, "chapters": 0}
+                            "calls": 0, "estimated_calls": 0, "chapters": 0,
+                            "by_stage": {}, "recent_chapters": [], "budget": _budget}
     # 当前章还在生成时，token_usage 表里还没有这一章；把内存里实时账本叠加展示，
     # 避免界面在整章写完前只显示上一章数据。写完落库后以 DB 为准，不重复累加。
     try:
@@ -1263,6 +1307,16 @@ async def get_progress(name: str):
                 p["token_usage"]["chapters"] += 1
                 p["token_usage"]["live_chapter"] = _live_ch
                 p["token_usage"]["live_by_stage"] = _live.get("by_stage") or {}
+                p["token_usage"]["live"] = {
+                    "chapter": _live_ch,
+                    "input_tokens": int(_live.get("input_tokens") or 0),
+                    "output_tokens": int(_live.get("output_tokens") or 0),
+                    "total_tokens": int(_live.get("total_tokens") or 0),
+                    "calls": int(_live.get("calls") or 0),
+                    "estimated_calls": int(_live.get("estimated_calls") or 0),
+                    "by_stage": _live.get("by_stage") or {},
+                    "budget": _live.get("budget") or {},
+                }
     except Exception:
         pass
     conn.close()

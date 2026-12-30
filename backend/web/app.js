@@ -910,6 +910,55 @@ async function modifyChapterWithInput(chNum, typingId) {
   }
 }
 
+const TOKEN_STAGE_LABELS = {
+  plan: '大纲规划', simplify: '任务单简化', audit: '任务单自检', roleplay: '对话排演',
+  scene_write: '逐场景写作', writing: '整章写作', scene_compress: '单场压缩',
+  postprocess: '后处理/审稿', postprocess_retry: '后处理补提取', json_fix: 'JSON修复', title: '标题生成',
+  clerk: '场记/连贯性', continuity: '连贯性检查', state_ledger: '状态账本', repair: '局部修复',
+  length_trim: '字数精简', length_expand: '字数扩写', reader: '读者打分', rewrite: '定向改写',
+};
+
+function renderTokenUsage(tu) {
+  const box = document.getElementById('tokenBreakdown');
+  if (!box) return;
+  if (!tu) { box.innerHTML = ''; return; }
+  const fmt = (n) => Number(n || 0).toLocaleString('zh-CN');
+  const budget = tu.budget || {};
+  const live = tu.live || null;
+  const maxT = Number(budget.max_tokens || 0);
+  const maxC = Number(budget.max_calls || 0);
+  let html = '';
+  if (live) {
+    const b = live.budget || budget;
+    const lim = Number(b.max_tokens || maxT || 0);
+    const pct = lim ? Math.min(100, Math.round((Number(live.total_tokens || 0) / lim) * 100)) : 0;
+    html += `<div>本章实时（第${live.chapter}章）：<b style="color:${pct >= 85 ? 'var(--orange)' : 'var(--accent-light)'}">${fmt(live.total_tokens)}</b> Token · ${fmt(live.calls)} 次调用${lim ? ` · 单章上限 ${fmt(lim)}（${pct}%）` : ''}</div>`;
+    if (lim) {
+      html += `<div style="height:6px;background:var(--border);border-radius:3px;overflow:hidden;margin:4px 0 6px"><div style="width:${pct}%;height:100%;background:${pct >= 85 ? 'var(--orange)' : 'var(--accent)'};transition:width .3s"></div></div>`;
+    }
+  } else if (maxT) {
+    html += `<div>单章预算上限：${fmt(maxT)} Token · ${fmt(maxC)} 次调用（超限会自动暂停，不继续烧）</div>`;
+  }
+  html += `<div>全书累计：<b style="color:var(--accent-light)">${fmt(tu.total_tokens)}</b> Token · ${fmt(tu.calls)} 次调用${tu.chapters ? ` · ${tu.chapters} 章` : ''}${tu.estimated_calls ? `（含估算 ${tu.estimated_calls} 次）` : ''}</div>`;
+  const stages = (live && live.by_stage && Object.keys(live.by_stage).length) ? live.by_stage : (tu.by_stage || {});
+  const entries = Object.entries(stages).sort((a, b) => Number((b[1] || {}).total_tokens || 0) - Number((a[1] || {}).total_tokens || 0)).slice(0, 6);
+  if (entries.length) {
+    html += `<div style="margin-top:6px;color:var(--text-dim)">阶段消耗（${live && live.by_stage && Object.keys(live.by_stage).length ? '本章实时' : '全书汇总'}）：</div>`;
+    entries.forEach(([k, v]) => {
+      const name = TOKEN_STAGE_LABELS[k] || k;
+      html += `<div style="display:flex;justify-content:space-between;gap:8px"><span>${esc(name)}</span><span>${fmt((v || {}).total_tokens)} Token / ${fmt((v || {}).calls)} 次</span></div>`;
+    });
+  }
+  const recent = tu.recent_chapters || [];
+  if (recent.length) {
+    html += `<div style="margin-top:6px;color:var(--text-dim)">最近章节：</div>`;
+    recent.slice(0, 5).forEach(ch => {
+      html += `<div style="display:flex;justify-content:space-between;gap:8px"><span>第${esc(ch.chapter)}章</span><span>${fmt(ch.total_tokens)} Token / ${fmt(ch.calls)} 次</span></div>`;
+    });
+  }
+  box.innerHTML = html;
+}
+
 async function loadOverview() {
   if (!currentProject) return;
   const p = await (await fetch('/api/projects/' + encodeURIComponent(currentProject) + '/progress')).json();
@@ -1363,6 +1412,7 @@ function loadConsole() {
             ? `正在写第 ${p.current_chapter || 1} 章 · 已落库 ${doneN} / ${totalN} 章`
             : `已落库 ${doneN} 章 / 共 ${totalN} 章`;
         }
+        renderTokenUsage(p.token_usage);
       })
       .catch(() => {});
     es.onmessage = function(e) {
@@ -1399,6 +1449,7 @@ function loadConsole() {
           if (progressBar) progressBar.style.width = pct + '%';
           const _tk = pr.token_usage && pr.token_usage.total_tokens ? ` · 累计 Token ${pr.token_usage.total_tokens}` : '';
           if (progressText) progressText.textContent = `正在写第 ${data.chapter} 章 · 已落库 ${savedN} / ${total} 章${_tk}`;
+          renderTokenUsage(pr.token_usage);
           // 计算预计剩余时间（用已完成章节的平均时间）
           if (window._chapterTimes && window._chapterTimes.length >= 2) {
             const avgTime = window._chapterTimes.reduce((a,b)=>a+b, 0) / window._chapterTimes.length;

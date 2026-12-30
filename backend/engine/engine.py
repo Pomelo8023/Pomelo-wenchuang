@@ -56,6 +56,7 @@ def active_token_usage(project_name: str):
         "calls": snap.get("calls", 0),
         "estimated_calls": snap.get("estimated_calls", 0),
         "by_stage": snap.get("by_stage") or {},
+        "budget": snap.get("budget") or {},
     }
 
 
@@ -897,6 +898,8 @@ def run_engine(project_name: str, total_chapters: int, on_event=None, stop_event
                                         if not (_fix_lo_g <= _n_w <= _fix_hi_g):
                                             emit({"type": "warning", "chapter": chapter,
                                                   "msg": f"护栏改后仍为 {_n_w} 字（目标 {_wlo_w}–{_whi_w}），保留改后稿并记警告，不整章重写"})
+                                        # 写稿阶段已改过这一版，落库阶段不重复调用字数护栏，省一轮模型调用
+                                        state["_length_fix_attempted_draft"] = draft
                                     else:
                                         _why_fix = "；".join((_fix_chk.get("problems") or [])[:2])
                                         emit({"type": "warning", "chapter": chapter,
@@ -1217,9 +1220,11 @@ def run_engine(project_name: str, total_chapters: int, on_event=None, stop_event
                         if toggles.get("reader_review", True):
                             _beat = state.get("beat") or {}
                             _br = str(_beat.get("summary") or _beat.get("conflict") or "")[:300]
-                            # 优先复用后处理主调用里合并输出的 reader 字段；只有后处理失败/稿子变了才补一次
+                            # 优先复用后处理主调用里合并输出的 reader 字段。
+                            # 后处理里的 deslop/净化可能让 _checked_draft 与 state["draft"] 差几个字，
+                            # 只要后处理正常返回了 reader 就直接复用，不再为此单独补一次整章读者打分。
                             _m = {}
-                            if isinstance(pp.get("reader_check"), dict) and pp.get("_checked_draft") == state["draft"]:
+                            if isinstance(pp.get("reader_check"), dict):
                                 _m = acceptance.reader_from_dict(pp.get("reader_check"))
                             if not _m and not _pp_violation_only:
                                 _m = acceptance.llm_check(state["draft"], _br, chapter)
