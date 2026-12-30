@@ -1,0 +1,36 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pytest
+      - name: Check requirements sync
+        run: diff -u requirements.txt backend/requirements.txt
+      - name: Compile Python
+        run: python -m compileall -q backend run_server.py watchdog.py
+      - name: Check frontend JS
+        run: node --check backend/web/app.js
+      - name: Run tests
+        run: pytest backend/tests -q
+      - name: Check APK build has no personal projects
+        run: |
+          if [ -f android-app/app/build.gradle ]; then
+            if grep -q 'from(new File(pomeloRoot, "projects"))' android-app/app/build.gradle; then
+              echo "APK build must not bundle local projects/"; exit 1
+            fi
+          fi
