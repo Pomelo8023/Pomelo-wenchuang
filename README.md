@@ -15,7 +15,7 @@
   <img alt="FastAPI" src="https://img.shields.io/badge/FastAPI-0.115%2B-009688?style=flat-square&logo=fastapi&logoColor=white">
   <img alt="SQLite" src="https://img.shields.io/badge/SQLite-WAL-003B57?style=flat-square&logo=sqlite&logoColor=white">
   <img alt="Vanilla JS" src="https://img.shields.io/badge/Frontend-Vanilla%20JS-F7DF1E?style=flat-square&logo=javascript&logoColor=black">
-  <img alt="Tests" src="https://img.shields.io/badge/Tests-373%20passed-2e7d32?style=flat-square&logo=pytest&logoColor=white">
+  <img alt="Tests" src="https://img.shields.io/badge/Tests-378%20passed-2e7d32?style=flat-square&logo=pytest&logoColor=white">
   <img alt="License" src="https://img.shields.io/badge/License-MIT-3da639?style=flat-square">
   <a href="https://github.com/Pomelo8023/Pomelo-wenchuang/releases/latest"><img alt="Windows EXE" src="https://img.shields.io/github/v/release/Pomelo8023/Pomelo-wenchuang?style=flat-square&logo=github&label=Windows%20EXE"></a>
   <img alt="Platform" src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-0078D6?style=flat-square&logo=windows&logoColor=white">
@@ -229,7 +229,7 @@ pip install -r requirements.txt pytest
 python -m pytest -q
 ```
 
-当前共 **374 项** pytest 用例（1 项跳过），覆盖章节原子入库与回滚、进度终态、人物主键与关系一致性、文风与时代护栏、HTTP 状态码规范、前端关键接线等核心链路。
+当前共 **379 项** pytest 用例（1 项跳过），覆盖章节原子入库与回滚、进度终态、人物主键与关系一致性、文风与时代护栏、HTTP 状态码规范、前端关键接线等核心链路。
 
 ## 🗂 项目结构
 
@@ -266,7 +266,7 @@ Pomelo文创/
 - **后端**：FastAPI · SQLite（WAL + 章节原子事务）· Python
 - **前端**：原生 HTML / CSS / JavaScript（无构建步骤，无 npm）
 - **LLM**：默认适配 Agnes 免费模型，任何 OpenAI 兼容接口均可接入
-- **测试**：pytest（374 项）
+- **测试**：pytest（379 项）
 
 <a name="support"></a>
 ## 💗 支持作者
