@@ -244,7 +244,7 @@ def _clean_chapter_sys_prompt(style: str, voice_block: str, forbidden_words: str
 【输出】直接从正文第一句开始，不要解释、不要标题、不要“场景X”、不要结尾总结。"""
 
 
-def write_chapter(task_brief: str, on_delta=None, words_per=2000, words_min="", words_max="", chapter=1, stop_check=None, scenes=None, roleplay_text="", style="自动", must_include="", forbidden_words="", voice_block="", beats_block="", role="writer", slot=0, soft_banned="") -> str:
+def write_chapter(task_brief: str, on_delta=None, words_per=2000, words_min="", words_max="", chapter=1, stop_check=None, scenes=None, roleplay_text="", style="自动", must_include="", forbidden_words="", voice_block="", beats_block="", role="writer", slot=0, soft_banned="", multi_scene: bool = False) -> str:
     # 字数范围：优先用 words_min/words_max，否则用 words_per 的 ±10%
     try:
         if words_min and words_max:
@@ -256,10 +256,11 @@ def write_chapter(task_brief: str, on_delta=None, words_per=2000, words_min="", 
         words_min_int = int(words_per * 0.9)
         words_max_int = int(words_per * 1.1)
 
-    # ===== 逐场景写作（有场景表时优先）=====
-    # 实测单次整章生成时 Flash 模型常只写 980–1360 字，随后扩写两轮也只多百字，白烧预算还触发整章重写；
-    # 逐场景每次只写 1 场，模型能稳定写足单场，3 场拼起来自然落在 1800–2200 字，且每场都有承接上下文。
-    if scenes and isinstance(scenes, (list, tuple)) and len(scenes) >= 2:
+    # ===== 逐场景写作（仅显式要求时开启）=====
+    # 实测逐场景写 3 次 + 超长再压场景，单章多花约 3.5–5.5 万 Token；
+    # 单次整章写配合场景走向参考，同样能落在 1800–2200 字，且少两次重复提示词。
+    # 默认合并成 1 次调用；保留 multi_scene=True 给需要按场精修的旧模式。
+    if multi_scene and scenes and isinstance(scenes, (list, tuple)) and len(scenes) >= 2:
         seg_text = _write_by_scenes(
             task_brief, scenes, words_min_int, words_max_int,
             chapter=chapter, on_delta=on_delta, stop_check=stop_check,

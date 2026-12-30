@@ -372,42 +372,37 @@ def repair_batch(project: str, draft: str, plan: dict, *, forbid_terms: list | N
 
 
 def normalize(project: str, text: str, passes: int = 2) -> dict:
-    """按指纹未达标项做机械规整（断句/断段），最多跑两轮，返回新稿与过程"""
+    """只做“保底排版”的机械规整，不再按平均句长/短句占比硬切。
+
+    实测旧版为了追 33 字段均和短句占比，把完整叙述切成一地碎句（平均句长 17 字），
+    读起来像分镜提纲。现在只处理真正影响阅读的极端情况：
+    - 单句超过 70 字：在逗号处断开；
+    - 单段超过 330 字：按句号拆成两段以上。
+    正常段落和正常句子一个字不动。"""
     from engine import style_profile
     cur = text or ""
     log = []
     for _ in range(max(1, passes)):
-        rep = style_profile.score(project, cur)
-        if not rep.get("ok"):
-            break
-        keys = {f.get("key") for f in (rep.get("fails") or [])}
-        if not keys:
-            break
+        m = style_profile.measure(cur)
         changed = 0
-        # 先把超长句断开，再断段：多了句号，段落才有地方下刀
-        if keys & {"sent_avg", "long_ratio"}:
-            r = split_long(cur, 30)
+        if (m.get("para_max") or 0) > 330:
+            r = reflow(cur, 110.0)
             if r.get("changed"):
-                cur = r["draft"]; changed += 1; log.append("断句")
-        if "para_avg" in keys:
-            rep2 = style_profile.score(project, cur)
-            pf = next((f for f in rep2.get("fails", []) if f.get("key") == "para_avg"), None)
-            if pf:
-                r = reflow(cur, float(pf.get("target") or 33))
-                if r.get("changed"):
-                    cur = r["draft"]; changed += 1; log.append("断段")
-                # 一整段只有一句长句时，reflow 无处下刀：先把这段的离谱长句砍开
-                rep3 = style_profile.score(project, cur)
-                if any(f.get("key") == "para_avg" for f in rep3.get("fails", [])):
-                    r2 = split_long(cur, 48)
-                    if r2.get("changed"):
-                        cur = r2["draft"]; changed += 1; log.append("长句切点")
-                        r3 = reflow(cur, float(pf.get("target") or 33))
-                        if r3.get("changed"):
-                            cur = r3["draft"]; log.append("断段2")
+                cur = r["draft"]
+                changed += 1
+                log.append("断超长段")
+        # 长句阈值放到 70 字：正常 20–40 字的句子不切，避免碎句化
+        sents = style_profile._sentences(cur)
+        if any(len(x) > 70 for x in sents):
+            r2 = split_long(cur, 70, max_split=20)
+            if r2.get("changed"):
+                cur = r2["draft"]
+                changed += 1
+                log.append("断超长句")
         if not changed:
             break
     return {"ok": True, "draft": cur, "log": log}
+
 
 def worth_rewriting(fails: list) -> bool:
     """局部改 3 段能不能把指标拉回区间？

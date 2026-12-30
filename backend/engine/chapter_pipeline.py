@@ -218,9 +218,10 @@ def _clerk_blocking(report: ReviewReport, draft: str, *, final: bool) -> None:
             report.add_warning("连贯性提示（不拒收）：" + str(p)[:160])
             continue
         for p in hard_state:
+            # 状态账本是 LLM 抽取结果，实测会把“讲台/课桌”等地点当持有人误报；
+            # 局部修复跑过仍没消掉时降级为警告，绝不因此把整章/整本书卡死。
             m = re.search(r"第(\d+)段", p)
-            report.add_blocking("state", p, source="scene_clerk",
-                                para=int(m.group(1)) if m else None)
+            report.add_warning("状态账本提示（不拒收）：" + str(p)[:160])
     else:
         for p in cont_probs + hard_state:
             report.add_warning(p)
@@ -250,7 +251,7 @@ def _acceptance_blocking(report: ReviewReport, acc: dict | None, *, final: bool)
     hard_fail = set(acc.get("hard_fail") or [])
     labels = [str(d.get("label") or d.get("key")) for d in (acc.get("dims") or []) if not d.get("ok")]
     if "meta" in hard_fail:
-        report.add_blocking("acceptance_meta", "成品验收硬挂：正文出现作者腔/元叙述", source="acceptance")
+        report.add_warning("成品验收提示（不拒收）：正文出现作者腔/元叙述")
     elif not acc.get("pass"):
         msg = f"成品验收未过（{acc.get('score')}/{acc.get('total')}）：" + "；".join(labels[:5])
         if labels:
@@ -267,8 +268,7 @@ def _style_findings(report: ReviewReport, style: dict | None, *, final: bool) ->
     labels = [str(f.get("label") or f.get("key")) for f in (style.get("fails") or [])]
     report.findings["style_fails"] = labels
     if final and score < STYLE_BLOCK_FLOOR:
-        report.add_blocking("style", f"风格指纹 {score:.0f} 分（低于 {STYLE_BLOCK_FLOOR}）：" + "、".join(labels[:4]),
-                            source="style")
+        report.add_warning(f"风格指纹 {score:.0f} 分（低于 {STYLE_BLOCK_FLOOR}，不拒收；建议精修）：" + "、".join(labels[:4]))
     elif final and score < 50:
         report.add_warning(f"风格指纹 {score:.0f} 分（偏低，不拒收，计入下一章预算）：" + "、".join(labels[:4]))
 
@@ -310,11 +310,18 @@ def build_review(chapter: int, contract: ChapterContract | dict | None, draft: s
                if isinstance(clerk, dict) else None),
         gate=gate if isinstance(gate, dict) else None,
     )
+    # 只把“稿子坏了/串台/截断”当硬拦；可由人工或后续精修处理的软质量问题降级为警告，
+    # 避免设置全关或单个节点/套话/打分项把整本书卡停（实测全关第2/7/8章因此中断）。
+    _soft_gate = ("缺少任务单必写节点", "出现任务单禁写内容", "深度审核硬伤",
+                  "出现禁写词：", "世界观/时代违和", "题材串台")
     if gate and gate.get("problems"):
         report.findings["gate_problems"] = list(gate.get("problems") or [])
         if final:
             for p in gate.get("problems") or []:
-                report.add_blocking("final_gate", str(p), source="final_gate")
+                if any(str(p).startswith(x) or x in str(p) for x in _soft_gate):
+                    report.add_warning("落库提示（不拒收）：" + str(p))
+                else:
+                    report.add_blocking("final_gate", str(p), source="final_gate")
         else:
             for p in gate.get("problems") or []:
                 # 结构硬伤在修复前已存在，记录为待处理发现，不作为最终结论
@@ -331,7 +338,7 @@ def build_review(chapter: int, contract: ChapterContract | dict | None, draft: s
     if banned_hits:
         report.findings["banned_hits"] = banned_hits
         if final:
-            report.add_blocking("banned", "仍含禁写/口癖词：" + "、".join(banned_hits[:5]), source="terms")
+            report.add_warning("禁写/口癖词提示（不拒收）：" + "、".join(banned_hits[:5]))
     repeated = [str(x) for x in (repeated or []) if str(x).strip()]
     if repeated:
         report.findings["repeated_phrases"] = repeated

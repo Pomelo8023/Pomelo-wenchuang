@@ -69,8 +69,8 @@ def test_contract_brief_block_matches_plan_store_and_is_single_source():
     assert "目标：拿到账本" in c.compact_block()
 
 
-def test_review_report_blocks_hard_state_and_style_but_downgrades_clerk_continuity():
-    """场记连贯性/跨章提示是 LLM 审稿意见，只警告；确定性硬状态矛盾与严重风格仍拦截。"""
+def test_review_report_downgrades_llm_state_style_and_continuity_to_warnings():
+    """场记/状态账本/风格分都是 LLM 或统计判断：落库只记警告，不再把整本书卡停。"""
     draft = "第一段他拿着钥匙。\n\n第二段钥匙从口袋里掉出来。"
     clerk = {
         "state_problems": ["物件归属矛盾：第2段写「李响」持有「钥匙」，但前文已转到「赵大柱」手里且中间没有转回"],
@@ -81,17 +81,12 @@ def test_review_report_blocks_hard_state_and_style_but_downgrades_clerk_continui
                          style={"score": 45, "fails": [{"label": "比喻密度"}]}, final=False)
     assert pre.ok  # 修复前只记发现
     assert pre.findings["new_props"] == ["粮票"]
-    # 风格 44 分只警告（<50 记入下一章预算），真正崩盘的 <30 分才拦。
-    fin_soft = P.build_review(3, {"chapter": 3}, draft, clerk=clerk,
-                              style={"score": 44, "fails": [{"label": "比喻密度"}]}, final=True)
-    assert "style" not in {b["code"] for b in fin_soft.blocking}
     fin = P.build_review(3, {"chapter": 3}, draft, clerk=clerk,
                          style={"score": 25, "fails": [{"label": "比喻密度"}]}, final=True)
-    codes = {b["code"] for b in fin.blocking}
-    assert {"state", "style"} <= codes
-    assert "continuity" not in codes
+    assert fin.ok and not fin.blocking
+    assert any("状态账本提示（不拒收）" in w for w in fin.warnings)
+    assert any("风格指纹 25 分" in w for w in fin.warnings)
     assert any("连贯性提示（不拒收）" in w for w in fin.warnings)
-    assert fin.to_dict()["ok"] is False
 
 
 def test_review_report_blocks_gate_failure_but_not_soft_acceptance_dims():
@@ -115,7 +110,8 @@ def test_review_report_blocks_acceptance_meta_only():
     meta = {"score": 10, "total": 12, "pass": False, "hard_fail": ["meta"],
             "dims": [{"key": "meta", "label": "无作者腔", "ok": False}]}
     r2 = P.build_review(1, None, "正文", acc=meta, final=True)
-    assert any("作者腔" in m for m in r2.blocking_messages())
+    assert r2.ok and not r2.blocking
+    assert any("作者腔" in w for w in r2.warnings)
 
 
 def test_repair_plan_merges_multiple_issues_on_same_paragraph_and_respects_switches():
@@ -194,3 +190,14 @@ def test_director_self_check_reported_issue_is_not_swallowed(monkeypatch):
             "_self_check": {"ok": False, "issues": ["必发生与章末落点持有者不一致"]}}
     r = director.plan_self_check(beat)
     assert r["ok"] is False and "持有者不一致" in r["issues"][0]
+
+def test_review_report_softens_missing_node_banned_and_audit_findings():
+    gate = {"ok": False, "problems": ["缺少任务单必写节点：有人/人影 在本章没出场"], "warnings": []}
+    r = P.build_review(1, None, "正文", gate=gate, banned_hits=["微微"], final=True)
+    assert r.ok and not r.blocking
+    assert any("缺少任务单必写节点" in w for w in r.warnings)
+    assert any("禁写/口癖词提示（不拒收）" in w for w in r.warnings)
+    # 真正的结构废稿仍然拦截
+    bad = {"ok": False, "problems": ["引号未闭合（“×3 / ”×2），正文疑似被截断"], "warnings": []}
+    r2 = P.build_review(1, None, "正文", gate=bad, final=True)
+    assert not r2.ok and any("引号未闭合" in m for m in r2.blocking_messages())

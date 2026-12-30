@@ -209,7 +209,7 @@ def prompt_block(project: str, max_chars: int = 900) -> str:
     lines = [
         "【风格指纹·硬指标·必须按数字写，不按你的习惯写】",
         f"1. 平均句长 {max(8, t['sent_avg'] - 2):.0f}–{t['sent_avg'] + 2:.0f} 字；中位句长约 {t['sent_avg']:.0f} 字；不要连写三句一样长。",
-        f"2. 8 字以内的短句要占 {max(5, t['short_ratio'] * 100 - 6):.0f}%–{t['short_ratio'] * 100 + 8:.0f}%（用来断句、压节奏、收尾）。",
+        f"2. 8 字以内短句只作节奏点缀（参考占比 {max(5, t['short_ratio'] * 100 - 6):.0f}%–{t['short_ratio'] * 100 + 8:.0f}%），不要为凑占比把完整叙述切碎。",
         f"3. 25 字以上的长句不超过 {max(8, t['long_ratio'] * 100 + 4):.0f}%，超了就拆成两句。",
         f"4. 段落平均 {p_lo:.0f}–{p_hi:.0f} 字（上限 110 字），单段不要超过 {para_max} 字。",
         f"5. 对话要占全篇 {max(8, t['dialog_ratio'] * 100 - 7):.0f}%–{t['dialog_ratio'] * 100 + 7:.0f}% 的字数；按 2000 字算，全章台词不超过 {max(8, int(t['dialog_ratio'] * 2000 / 22))} 句，超了就把台词改成动作和神态。",
