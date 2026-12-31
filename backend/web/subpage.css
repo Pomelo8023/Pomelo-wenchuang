@@ -173,3 +173,104 @@ body.reader { max-width: 760px; }
   .nav { grid-template-columns: repeat(2, 1fr); }
   button, .toggle { min-height: 42px; }
 }
+
+/* =========================================================
+   v130 墨青玻璃 · 轻量版（方案 A：性能优先）
+   卡片不模糊；仅弹窗与浮层使用毛玻璃。
+   ========================================================= */
+:root {
+  --bg: #070c0e;
+  --bg-deep: #05090b;
+  --card: #11181b;
+  --card-solid: #161e21;
+  --surface-2: #1b2528;
+  --glass-card: rgba(18, 27, 29, 0.58);
+  --glass-float: rgba(26, 39, 41, 0.84);
+  --glass-line: rgba(196, 228, 220, 0.10);
+  --glass-line-strong: rgba(196, 228, 220, 0.18);
+  --glass-inner: rgba(255, 255, 255, 0.06);
+  --border: rgba(196, 228, 220, 0.10);
+  --border-strong: rgba(196, 228, 220, 0.18);
+  --celadon-text: #b9e9dc;
+  --celadon-14: rgba(94, 194, 168, 0.14);
+  --celadon-line: rgba(122, 214, 190, 0.38);
+  --accent-glow: rgba(94, 194, 168, 0.14);
+}
+body {
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(ellipse 700px 420px at 12% -10%, rgba(94, 194, 168, 0.08), transparent 62%),
+    radial-gradient(ellipse 560px 360px at 100% 110%, rgba(90, 140, 160, 0.06), transparent 64%);
+}
+.card {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0.015)), var(--glass-card);
+  border: 1px solid var(--glass-line);
+  box-shadow: inset 0 1px 0 var(--glass-inner), 0 10px 26px rgba(0, 0, 0, 0.18);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.stat {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.012)), rgba(18, 27, 29, 0.54);
+  border: 1px solid var(--glass-line);
+  box-shadow: inset 0 1px 0 var(--glass-inner);
+}
+.nav a, .toggle {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.012)), var(--glass-card);
+  border: 1px solid var(--glass-line);
+  box-shadow: inset 0 1px 0 var(--glass-inner);
+}
+.nav a:hover { background: linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.015)), rgba(22, 33, 35, 0.66); border-color: var(--glass-line-strong); color: var(--celadon-text); }
+button { background: rgba(255, 255, 255, 0.03); border-color: var(--glass-line); }
+.btn-primary, .btn-ai {
+  background: rgba(94, 194, 168, 0.18);
+  border: 1px solid var(--celadon-line);
+  color: var(--celadon-text);
+  font-weight: 600;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+.btn-primary:hover, .btn-ai:hover { background: rgba(94, 194, 168, 0.26); }
+.btn-export { background: rgba(94, 194, 168, 0.10); border-color: rgba(122, 214, 190, 0.28); color: var(--celadon-text); }
+input, textarea, select { background: rgba(8, 13, 15, 0.62); border-color: var(--glass-line); }
+input:focus, textarea:focus, select:focus { background: rgba(10, 18, 20, 0.84); border-color: var(--accent); }
+.progress-bar { background: linear-gradient(90deg, rgba(94, 194, 168, 0.72), var(--accent-light)); }
+.badge-main { background: rgba(94, 194, 168, 0.18); border: 1px solid var(--celadon-line); color: var(--celadon-text); }
+
+/* 弹窗 / 浮层：强磨砂 */
+#modalOverlay {
+  background: rgba(2, 6, 7, 0.55) !important;
+  padding: 22px !important;
+  box-sizing: border-box;
+  -webkit-backdrop-filter: blur(4px) !important;
+  backdrop-filter: blur(4px) !important;
+}
+#modalOverlay > div {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.012)), var(--glass-float) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(125%) !important;
+  backdrop-filter: blur(22px) saturate(125%) !important;
+  border: 1px solid var(--glass-line-strong) !important;
+  border-radius: 20px !important;
+  box-shadow: inset 0 1px 0 var(--glass-inner), 0 24px 64px rgba(0, 0, 0, 0.55) !important;
+  min-width: 0 !important;
+  width: 100% !important;
+  max-width: 400px !important;
+}
+#modalOverlay input {
+  background: rgba(8, 13, 15, 0.62) !important;
+  border-color: var(--glass-line) !important;
+}
+#modalOverlay #modalOk {
+  background: rgba(94, 194, 168, 0.18) !important;
+  border: 1px solid var(--celadon-line) !important;
+  color: var(--celadon-text) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
+}
+#modalOverlay #modalCancel {
+  background: rgba(255, 255, 255, 0.03) !important;
+  border: 1px solid var(--glass-line) !important;
+  color: var(--text) !important;
+}
+#modalOverlay button { border-radius: 10px; font-family: inherit; }
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  #modalOverlay > div { background: rgba(16, 24, 26, 0.94) !important; }
+}

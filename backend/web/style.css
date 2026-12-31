@@ -1485,12 +1485,8 @@ input:focus, textarea:focus, select:focus {
   .hero-hint { font-size: 11px; }
   .chat-dock-inner { gap: 7px; }
 
-  /* 手机端性能模式：关闭毛玻璃模糊，保留静态墨绿视觉 */
+  /* 手机端性能模式：仅关闭背景固定；玻璃模糊由 v130 选择性控制 */
   body { background-attachment: scroll; }
-  *, *::before, *::after {
-    -webkit-backdrop-filter: none !important;
-    backdrop-filter: none !important;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1799,4 +1795,228 @@ label { color: var(--text-dim); }
 }
 @media (prefers-reduced-motion: reduce) {
   * { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+}
+
+/* =========================================================
+   v130 墨青玻璃 · 轻量版（方案 A：性能优先）
+   仅侧边栏 / 底部导航 / 弹窗与浮层 / 输入栏使用毛玻璃；
+   普通卡片使用半透明底色 + 细描边 + 顶部内高光，不做 blur。
+   ========================================================= */
+:root {
+  --bg: #070c0e;
+  --bg-deep: #05090b;
+  --bg-elev: #0c1315;
+  --card: #11181b;
+  --card-solid: #161e21;
+  --surface-2: #1b2528;
+
+  --glass-card: rgba(18, 27, 29, 0.58);
+  --glass-card-hover: rgba(22, 33, 35, 0.66);
+  --glass-elev: rgba(22, 33, 35, 0.72);
+  --glass-float: rgba(26, 39, 41, 0.84);
+  --glass-line: rgba(196, 228, 220, 0.10);
+  --glass-line-strong: rgba(196, 228, 220, 0.18);
+  --glass-inner: rgba(255, 255, 255, 0.06);
+
+  --celadon-text: #b9e9dc;
+  --celadon-08: rgba(94, 194, 168, 0.08);
+  --celadon-14: rgba(94, 194, 168, 0.14);
+  --celadon-22: rgba(94, 194, 168, 0.22);
+  --celadon-line: rgba(122, 214, 190, 0.38);
+
+  --border: rgba(196, 228, 220, 0.10);
+  --border-strong: rgba(196, 228, 220, 0.18);
+  --accent-glow: rgba(94, 194, 168, 0.16);
+  --glass: blur(20px) saturate(125%);
+  --blur-card: 12px;
+  --blur-float: 22px;
+}
+
+body {
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(ellipse 900px 560px at 10% -10%, rgba(94, 194, 168, 0.08), transparent 60%),
+    radial-gradient(ellipse 720px 480px at 100% 112%, rgba(90, 140, 160, 0.06), transparent 62%);
+}
+
+/* 统一禁用普通内容层的毛玻璃，避免长列表滚动掉帧 */
+.card, .stat, .project-item, .bible-stat, .audit-summary, .hero-chip, .hero-kicker,
+.chat-tool-btn, .read-toolbar, .setup-bar, .mobile-brand, .header, .toast {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/* 侧边栏：固定层，保留磨砂玻璃 */
+.sidebar {
+  background: linear-gradient(180deg, rgba(22, 33, 35, 0.78), rgba(10, 17, 19, 0.70)) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(125%) !important;
+  backdrop-filter: blur(20px) saturate(125%) !important;
+  border-right: 1px solid var(--glass-line) !important;
+  box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.035);
+}
+.nav-item:hover { background: rgba(255, 255, 255, 0.035); color: var(--text); }
+.nav-item.active {
+  background: linear-gradient(90deg, rgba(94, 194, 168, 0.16), rgba(94, 194, 168, 0.04));
+  color: var(--celadon-text);
+  border-left-color: var(--accent);
+}
+.sidebar-foot { background: rgba(255, 255, 255, 0.025); border: 1px solid var(--glass-line); }
+
+/* 普通卡片：半透明墨青底 + 细描边 + 顶部内高光，无 blur */
+.card, .stat, .project-item, .bible-stat, .audit-summary {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0.015)), var(--glass-card) !important;
+  border: 1px solid var(--glass-line) !important;
+  box-shadow: inset 0 1px 0 var(--glass-inner), 0 10px 26px rgba(0, 0, 0, 0.18) !important;
+}
+.card:hover, .stat:hover, .project-item:hover {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.065), rgba(255, 255, 255, 0.018)), var(--glass-card-hover) !important;
+  border-color: var(--glass-line-strong) !important;
+}
+.hero-chip, .hero-kicker {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.012)), var(--glass-card) !important;
+  border: 1px solid var(--glass-line) !important;
+  box-shadow: inset 0 1px 0 var(--glass-inner);
+}
+.hero-chip:hover {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.015)), var(--glass-card-hover) !important;
+  border-color: var(--glass-line-strong) !important;
+}
+
+/* 青瓷绿强调：全部改为半透明 */
+.btn-primary, .btn-ai, .dlg-btn.primary, #modalOverlay #modalOk {
+  background: rgba(94, 194, 168, 0.18) !important;
+  border: 1px solid var(--celadon-line) !important;
+  color: var(--celadon-text) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
+}
+.btn-primary:hover, .btn-ai:hover, .dlg-btn.primary:hover, #modalOverlay #modalOk:hover {
+  background: rgba(94, 194, 168, 0.26) !important;
+}
+.btn-primary:active, .btn-ai:active, .dlg-btn.primary:active, #modalOverlay #modalOk:active {
+  background: rgba(94, 194, 168, 0.32) !important;
+}
+.dlg-btn:focus-visible, #modalOverlay button:focus-visible {
+  outline: 1px solid rgba(122, 214, 190, 0.55) !important;
+  outline-offset: 2px !important;
+  box-shadow: 0 0 0 4px rgba(94, 194, 168, 0.10) !important;
+}
+.badge.running, .badge.completed { background: var(--celadon-14); color: var(--celadon-text); }
+.progress-bar { background: linear-gradient(90deg, rgba(94, 194, 168, 0.72), var(--accent-light)) !important; box-shadow: none !important; }
+
+/* 聊天气泡：用户侧也改为半透明青瓷 */
+.chat-user {
+  background: rgba(94, 194, 168, 0.14) !important;
+  border: 1px solid rgba(122, 214, 190, 0.24) !important;
+  color: var(--celadon-text) !important;
+  box-shadow: none !important;
+}
+.chat-ai { background: rgba(255, 255, 255, 0.045); border: 1px solid var(--glass-line); }
+
+/* 表单：深色半透底，不模糊 */
+input, textarea, select {
+  background: rgba(8, 13, 15, 0.62);
+  border-color: var(--glass-line);
+}
+input:focus, textarea:focus, select:focus {
+  background: rgba(10, 18, 20, 0.84);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(94, 194, 168, 0.14) !important;
+}
+select option { background: var(--card-solid); }
+
+/* 底部导航：固定层，保留磨砂玻璃 */
+.bottom-nav {
+  background: rgba(12, 19, 21, 0.74) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(125%) !important;
+  backdrop-filter: blur(20px) saturate(125%) !important;
+  border-top: 1px solid var(--glass-line-strong) !important;
+  box-shadow: inset 0 1px 0 var(--glass-inner), 0 -10px 28px rgba(0, 0, 0, 0.25) !important;
+}
+.bottom-nav-item { color: var(--text-dim); }
+.bottom-nav-item.active { color: var(--celadon-text); }
+
+/* 弹窗与浮层：强磨砂，保证可读性 */
+.dlg-mask {
+  background: rgba(2, 6, 7, 0.55) !important;
+  -webkit-backdrop-filter: blur(4px) !important;
+  backdrop-filter: blur(4px) !important;
+}
+#modalOverlay {
+  background: rgba(2, 6, 7, 0.55) !important;
+  -webkit-backdrop-filter: blur(4px) !important;
+  backdrop-filter: blur(4px) !important;
+}
+.dlg, #modalOverlay > div {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.012)), var(--glass-float) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(125%) !important;
+  backdrop-filter: blur(22px) saturate(125%) !important;
+  border: 1px solid var(--glass-line-strong) !important;
+  box-shadow: inset 0 1px 0 var(--glass-inner), 0 24px 64px rgba(0, 0, 0, 0.55) !important;
+}
+#modalOverlay input, #modalOverlay textarea {
+  background: rgba(8, 13, 15, 0.62) !important;
+  border-color: var(--glass-line) !important;
+}
+#modalOverlay #modalInput:focus { border-color: var(--accent) !important; box-shadow: 0 0 0 3px rgba(94, 194, 168, 0.14) !important; }
+.cs-menu, #projectDropdown {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.012)), var(--glass-float) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(125%) !important;
+  backdrop-filter: blur(20px) saturate(125%) !important;
+  border: 1px solid var(--glass-line-strong) !important;
+  box-shadow: inset 0 1px 0 var(--glass-inner), 0 18px 46px rgba(0, 0, 0, 0.50) !important;
+}
+
+/* 底部输入栏：整条胶囊磨砂，内部输入框保持清晰 */
+.chat-dock {
+  background: transparent !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+.chat-dock::before { display: none !important; }
+.chat-dock-inner {
+  padding: 6px !important;
+  border-radius: 32px !important;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0.015)), rgba(22, 33, 35, 0.68) !important;
+  border: 1px solid var(--glass-line-strong) !important;
+  box-shadow: inset 0 1px 0 var(--glass-inner), 0 12px 30px rgba(0, 0, 0, 0.32) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(125%) !important;
+  backdrop-filter: blur(20px) saturate(125%) !important;
+}
+.chat-input-wrap {
+  background: rgba(8, 13, 15, 0.55) !important;
+  border: 1px solid var(--glass-line) !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+.chat-input-wrap:focus-within { background: rgba(8, 13, 15, 0.68) !important; border-color: rgba(94, 194, 168, 0.38) !important; }
+#chatInput { background: transparent !important; color: var(--text); }
+#chatInput:focus { background: transparent !important; box-shadow: none !important; }
+#chatInput::placeholder { color: var(--text-faint); }
+.chat-tool-btn {
+  background: rgba(255, 255, 255, 0.04) !important;
+  border: 1px solid var(--glass-line) !important;
+  color: var(--text-dim) !important;
+  box-shadow: none !important;
+}
+.chat-tool-btn:hover { color: var(--celadon-text) !important; border-color: var(--glass-line-strong) !important; }
+
+/* 其余旧暖绿/浅色残留统一收口 */
+.mobile-brand { background: rgba(9, 14, 16, 0.92); border-bottom: 1px solid var(--glass-line); }
+.setup-bar { background: rgba(12, 19, 21, 0.92) !important; border: 1px solid var(--glass-line); }
+.toast { background: rgba(16, 24, 26, 0.94); border-color: var(--glass-line-strong); color: var(--celadon-text); }
+.audit-summary { border-left: 3px solid var(--accent) !important; color: var(--text-dim); }
+.sweep-kind { background: rgba(255, 255, 255, 0.06); color: var(--text-dim); }
+
+@media (max-width: 768px) {
+  .sidebar {
+    background: linear-gradient(180deg, rgba(22, 33, 35, 0.86), rgba(10, 17, 19, 0.80)) !important;
+  }
+  .card { border-radius: 16px; }
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .sidebar, .bottom-nav, .dlg, #modalOverlay > div, .cs-menu, #projectDropdown, .chat-dock-inner {
+    background: rgba(16, 24, 26, 0.94) !important;
+  }
 }
