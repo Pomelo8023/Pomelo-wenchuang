@@ -2033,3 +2033,236 @@ select option { background: var(--card-solid); }
     background: rgba(18, 23, 21, 0.94) !important;
   }
 }
+
+/* =========================================================
+   v150 克制精修（2026-12-31）
+   目标：层级清楚、对比达标、触控舒适、装饰收敛；
+   保留方案 A：仅侧栏/底栏/弹窗/输入栏使用玻璃。
+   ========================================================= */
+:root {
+  --bg: #0b0d0c;
+  --bg-deep: #080a09;
+  --bg-elev: #101312;
+  --card: #151a18;
+  --card-solid: #1b211e;
+  --surface-2: #222925;
+  --glass-card: rgba(21, 26, 24, 0.86);
+  --glass-line: rgba(232, 238, 233, 0.16);
+  --glass-line-strong: rgba(232, 238, 233, 0.30);
+  --glass-inner: rgba(255, 255, 255, 0.05);
+  --border: rgba(232, 238, 233, 0.16);
+  --border-strong: rgba(232, 238, 233, 0.30);
+  --control-line: #5d6a62;
+  --text: #f2f4f2;
+  --text-dim: #a0aaa4;
+  --text-faint: #8b968f;
+  --accent: #52b85e;
+  --accent-light: #7bd184;
+  --accent-glow: rgba(82, 184, 94, 0.16);
+  --celadon-text: #d7f0d9;
+  --green-cta: #46a153;
+  --green-cta-hover: #52b061;
+  --green-cta-active: #3c8f49;
+  --green-ink: #07130a;
+}
+
+/* 普通卡片：实色石墨表面，去掉玻璃感与顶部绿线装饰 */
+.card, .stat, .project-item, .bible-stat, .audit-summary {
+  background: var(--card) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 16px !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035), 0 8px 22px rgba(0, 0, 0, 0.16) !important;
+}
+.card::before { display: none !important; }
+.card:hover, .stat:hover, .project-item:hover {
+  background: #181e1b !important;
+  border-color: var(--border-strong) !important;
+}
+.audit-summary { border-left: 3px solid var(--accent) !important; }
+
+/* 首页主视觉：去掉光晕/光点/双层胶囊，收敛为克制的品牌区 */
+.hero-orb {
+  width: 108px; height: 108px; margin-bottom: 6px;
+  background: radial-gradient(circle, rgba(82, 184, 94, 0.10), transparent 64%);
+}
+.hero-logo { width: 68px; height: 68px; }
+.hero-halo, .hero-spark, .hero-ring::after { display: none !important; }
+.hero-ring { inset: 6px; border: 1px solid rgba(123, 209, 132, 0.20); }
+.hero-kicker {
+  align-self: center;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  color: var(--text-dim) !important;
+  font-size: 11.5px; letter-spacing: 0.8px; margin-bottom: 10px;
+}
+.hero-dot { background: var(--accent-light); }
+.hero-title {
+  color: var(--text) !important;
+  font-size: clamp(26px, 4vw, 38px);
+  line-height: 1.3; font-weight: 700; letter-spacing: 0.2px;
+  margin-bottom: 12px;
+}
+.hero-sub { color: var(--text-dim); line-height: 1.85; margin-bottom: 18px; }
+.hero-chips { gap: 8px; margin-bottom: 12px; }
+.hero-chip {
+  min-height: 44px;
+  padding: 10px 14px !important;
+  border-radius: 12px !important;
+  background: rgba(255, 255, 255, 0.035) !important;
+  border: 1px solid var(--border) !important;
+  box-shadow: none !important;
+  color: var(--text) !important;
+  font-size: 13px;
+}
+.hero-chip:hover {
+  background: rgba(82, 184, 94, 0.08) !important;
+  border-color: rgba(123, 209, 132, 0.42) !important;
+  color: var(--text) !important;
+}
+.chip-ico { color: var(--accent-light) !important; }
+.hero-hint { color: var(--text-faint) !important; font-size: 12px; }
+.hero-key { display: none !important; }
+
+/* 表单与按钮：可交互边界达到 3:1，聚焦态清晰 */
+input, textarea, select {
+  background: #0e1210 !important;
+  border: 1px solid var(--control-line) !important;
+  color: var(--text);
+  border-radius: 12px;
+}
+input:focus, textarea:focus, select:focus {
+  background: #101512 !important;
+  border-color: var(--accent-light) !important;
+  box-shadow: 0 0 0 3px rgba(82, 184, 94, 0.16) !important;
+}
+input::placeholder, textarea::placeholder { color: var(--text-faint) !important; opacity: 1; }
+#modalOverlay input, #modalOverlay textarea { border-color: var(--control-line) !important; }
+.btn { border-radius: 12px; }
+.btn-ghost {
+  background: rgba(255, 255, 255, 0.04) !important;
+  border: 1px solid var(--control-line) !important;
+  color: var(--text) !important;
+}
+.btn-ghost:hover { border-color: var(--accent-light) !important; background: rgba(82, 184, 94, 0.08) !important; }
+button:focus-visible, a:focus-visible, .nav-item:focus-visible, .bottom-nav-item:focus-visible {
+  outline: 2px solid var(--accent-light) !important;
+  outline-offset: 2px !important;
+}
+
+/* 侧栏激活态 */
+.nav-item.active {
+  background: linear-gradient(90deg, rgba(82, 184, 94, 0.20), rgba(82, 184, 94, 0.04)) !important;
+  color: var(--celadon-text) !important;
+  font-weight: 600;
+  border-left-color: var(--accent-light) !important;
+}
+
+/* 底部导航：明确选中态（图标胶囊 + 翠绿） */
+.bottom-nav {
+  background: rgba(12, 15, 14, 0.90) !important;
+  border-top: 1px solid var(--glass-line-strong) !important;
+  box-shadow: inset 0 1px 0 var(--glass-inner), 0 -10px 28px rgba(0, 0, 0, 0.25) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(125%) !important;
+  backdrop-filter: blur(20px) saturate(125%) !important;
+}
+.bottom-nav-item { position: relative; gap: 3px; min-height: 56px; color: var(--text-dim) !important; font-size: 11px; }
+.bottom-nav-icon { display: flex; align-items: center; justify-content: center; width: 46px; height: 28px; border-radius: 999px; transition: background 0.18s ease; }
+.bottom-nav-item svg { width: 21px; height: 21px; }
+.bottom-nav-item.active { color: var(--accent-light) !important; font-weight: 600; }
+.bottom-nav-item.active .bottom-nav-icon { background: rgba(82, 184, 94, 0.18); }
+
+/* 手机顶部品牌栏 */
+.mobile-brand {
+  background: rgba(11, 13, 12, 0.97) !important;
+  border-bottom: 1px solid var(--border) !important;
+  box-shadow: none !important;
+  padding: 6px 14px !important;
+  min-height: 56px;
+  gap: 6px;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+.mobile-brand img { width: 26px; height: 26px; }
+.mobile-brand > span:not(#projectNameTopbar) { color: var(--text) !important; font-weight: 700; }
+.menu-btn { width: 44px; height: 44px; padding: 0 !important; align-items: center; justify-content: center; margin-left: -8px; border-radius: 12px; }
+
+/* 首页输入栏：外胶囊是唯一控件边界，内部不再套一层胶囊 */
+#page-chat .chat-dock { bottom: 24px !important; padding: 12px 24px !important; }
+.chat-dock { background: transparent !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+.chat-dock::before { display: none !important; }
+.chat-dock-inner {
+  padding: 6px !important;
+  border-radius: 28px !important;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.012)), rgba(20, 25, 23, 0.84) !important;
+  border: 1px solid var(--glass-line-strong) !important;
+  box-shadow: inset 0 1px 0 var(--glass-inner), 0 12px 30px rgba(0, 0, 0, 0.32) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(120%) !important;
+  backdrop-filter: blur(18px) saturate(120%) !important;
+}
+.chat-dock-inner:focus-within {
+  border-color: rgba(123, 209, 132, 0.62) !important;
+  box-shadow: 0 0 0 3px rgba(82, 184, 94, 0.14), 0 12px 30px rgba(0, 0, 0, 0.32) !important;
+}
+.chat-tool-btn {
+  width: 46px; height: 46px; flex: 0 0 46px; padding: 0;
+  border-radius: 50% !important;
+  background: rgba(255, 255, 255, 0.04) !important;
+  border: 1px solid var(--control-line) !important;
+  color: var(--text-dim) !important;
+}
+.chat-tool-btn:hover { color: var(--accent-light) !important; border-color: var(--accent-light) !important; }
+.chat-input-wrap {
+  background: transparent !important;
+  border: none !important;
+  padding: 0 2px !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  overflow: visible !important;
+}
+.chat-input-wrap:focus-within { background: transparent !important; border-color: transparent !important; box-shadow: none !important; }
+#chatInput, #chatInput:focus {
+  min-height: 44px;
+  padding: 10px 8px !important;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  color: var(--text) !important;
+  font-size: 15px;
+}
+#chatInput::placeholder { color: var(--text-faint) !important; }
+.chat-send-btn { flex: 0 0 46px; width: 46px; height: 46px; border-radius: 50% !important; }
+
+/* 桌面首页：输入栏贴近底部，主视觉在剩余空间内垂直居中 */
+#chatBox { height: calc(100dvh - 120px); padding: 12px 12px 12px; }
+.chat-empty { min-height: 100%; display: flex; flex-direction: column; justify-content: center; padding: 12px 8px 96px; }
+
+/* 手机端：重心、触控、间距 */
+@media (max-width: 768px) {
+  .mobile-brand { height: 56px; min-height: 56px; padding: 0 14px !important; align-items: center; }
+  body:not(.reader-full) .main { padding-bottom: calc(64px + env(safe-area-inset-bottom)) !important; }
+  body:not(.reader-full) .content { padding: 12px 14px calc(16px + env(safe-area-inset-bottom)) !important; }
+  body:not(.reader-full) .page { padding-bottom: 12px !important; }
+  .bottom-nav { height: calc(62px + env(safe-area-inset-bottom)) !important; padding-bottom: env(safe-area-inset-bottom); }
+  button, .btn { min-height: 46px; }
+  input, select { min-height: 48px; }
+  textarea { min-height: 96px; }
+  .project-actions > span[onclick] { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 0 !important; border-radius: 12px; }
+  .rs-btn { min-height: 40px !important; padding: 6px 12px !important; }
+
+  #page-chat { height: calc(100dvh - 56px - 62px - 64px - 28px - env(safe-area-inset-bottom)); min-height: 420px; }
+  #page-chat .chat-dock { bottom: calc(62px + env(safe-area-inset-bottom)) !important; padding: 8px 14px !important; }
+  #chatBox { height: 100% !important; padding: 6px 14px !important; }
+  .chat-empty { min-height: 100%; padding: 4px 0 !important; }
+  .hero-orb { width: 94px; height: 94px; margin-bottom: 4px; }
+  .hero-logo { width: 58px; height: 58px; }
+  .hero-kicker { font-size: 11px; margin-bottom: 10px; }
+  .hero-title { font-size: clamp(25px, 7vw, 31px); margin-bottom: 10px; }
+  .hero-sub { font-size: 13px; line-height: 1.8; margin-bottom: 16px; }
+  .hero-chips { gap: 8px; margin-bottom: 12px; }
+  .hero-chip { padding: 10px 13px !important; font-size: 12.5px; min-height: 44px !important; }
+  .hero-hint { font-size: 11.5px; }
+  #chatInput, #chatInput:focus { font-size: 16px; }
+  .card { padding: 16px !important; border-radius: 16px !important; margin-bottom: 12px; }
+}

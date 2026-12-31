@@ -427,6 +427,10 @@ function toggleSidebar() {
   document.getElementById('overlay').classList.toggle('show');
 }
 
+function setNavActive(name) {
+  document.querySelectorAll('.nav-item, .bottom-nav-item').forEach(n => n.classList.toggle('active', n.dataset.page === name));
+}
+
 function showPage(name, ev) {
   const target = document.getElementById('page-' + name);
   if (!target) { console.warn('未知页面：' + name); return; }
@@ -447,8 +451,7 @@ function showPage(name, ev) {
   if (name === 'chat') loadChatHistory();
   
   // 高亮当前导航：按 data-page 精确匹配，不依赖 event（从代码里跳转也能正确高亮）
-  document.querySelectorAll('.nav-item, .bottom-nav-item').forEach(n => n.classList.remove('active'));
-  document.querySelectorAll('[data-page="' + name + '"]').forEach(n => n.classList.add('active'));
+  setNavActive(name);
   if (name && name !== 'setup' && name !== 'overview') localStorage.setItem('last_page', name);
   const pageTitleEl = document.getElementById('pageTitle');
   if (pageTitleEl) {
@@ -705,7 +708,7 @@ function chatEmptyHtml() {
       <button class="hero-chip" onclick="fillChat('给这本书加一个反转伏笔，让第3章埋下的线索在第8章回收')"><span class="chip-ico">✧</span><span>埋一个反转伏笔</span></button>
       <button class="hero-chip" onclick="fillChat('帮我梳理一下主角的人物小传和成长弧线')"><span class="chip-ico">✺</span><span>梳理主角人物小传</span></button>
     </div>
-    <div class="hero-hint"><span class="hero-key">Enter</span> 发送想法，或点击上方灵感直接填入</div>
+    <div class="hero-hint">点击上方灵感直接填入，或在下方输入你的想法</div>
   </div>`;
 }
 
@@ -5852,6 +5855,12 @@ if (currentProject) {
   if (qb && document.getElementById('page-read')) {
     setTimeout(() => { showPage('read'); selectBook(qb); }, 60);
   }
+})();
+
+// 首次进入时同步一次导航选中态（避免刷新后无选中项）
+(function syncNavOnLoad() {
+  const activePage = document.querySelector('.page.active');
+  if (activePage) setNavActive(activePage.id.replace('page-', ''));
 })();
 
 // 重启后端

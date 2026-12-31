@@ -4,23 +4,26 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>总览</title>
-<link rel="stylesheet" href="/subpage.css?v=3">
+<link rel="stylesheet" href="/subpage.css?v=4">
 </head>
 <body>
-<h1 id="title">总览</h1>
-<a href="/">← 返回</a>
+<header class="app-bar">
+  <a class="app-bar-back" href="/" aria-label="返回"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg></a>
+  <h1 id="title">总览</h1>
+  <span class="app-bar-brand"><img src="/logo.svg" alt=""><span>Pomelo</span></span>
+</header>
 
 <div class="nav">
-  <a href="/overview?name=" id="navOverview">总览</a>
-  <a href="/characters?name=" id="navChars">人物</a>
-  <a href="/foreshadows?name=" id="navFs">伏笔</a>
-  <a href="/read?name=" id="navRead">阅读</a>
-  <a href="/console?name=" id="navConsole">控制台</a>
-  <a href="/settings?name=" id="navSettings">设定</a>
+  <a href="/overview.html?name=" id="navOverview" class="active">总览</a>
+  <a href="/characters.html?name=" id="navChars">人物</a>
+  <a href="/foreshadows.html?name=" id="navFs">伏笔</a>
+  <a href="/read.html?name=" id="navRead">阅读</a>
+  <a href="/console.html?name=" id="navConsole">控制台</a>
+  <a href="/settings.html?name=" id="navSettings">设定</a>
 </div>
 
 <div class="card">
-  <div class="stats">
+  <div class="stats cols-3">
     <div class="stat"><div class="label">已写</div><div class="value" id="cur">0</div></div>
     <div class="stat"><div class="label">总章</div><div class="value" id="total">0</div></div>
     <div class="stat"><div class="label">状态</div><div class="value" id="status">-</div></div>
@@ -44,7 +47,7 @@
 <script>
 const params = new URLSearchParams(location.search);
 const name = params.get('name');
-document.getElementById('title').textContent = name;
+document.getElementById('title').textContent = name + ' · 总览';
 ['navOverview','navChars','navFs','navRead','navConsole','navSettings'].forEach(id => {
   document.getElementById(id).href += encodeURIComponent(name);
 });
@@ -90,11 +93,29 @@ async function startGen() {
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({project_name: name, total_chapters: total})
   });
-  location.href = '/console?name=' + encodeURIComponent(name);
+  location.href = '/console.html?name=' + encodeURIComponent(name);
 }
 
 loadAll();
 setInterval(loadAll, 5000);
 </script>
+<nav class="bottom-nav" aria-label="主导航">
+  <a class="bottom-nav-item" href="/">
+    <span class="bottom-nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span>
+    AI对话
+  </a>
+  <a class="bottom-nav-item active" href="/?page=projects">
+    <span class="bottom-nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><circle cx="11" cy="11" r="2"/></svg></span>
+    写作
+  </a>
+  <a class="bottom-nav-item" href="/?page=read">
+    <span class="bottom-nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg></span>
+    书架
+  </a>
+  <a class="bottom-nav-item" href="/?page=settings">
+    <span class="bottom-nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span>
+    工具
+  </a>
+</nav>
 </body>
 </html>
