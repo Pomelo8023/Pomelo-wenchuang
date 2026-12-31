@@ -4,29 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>生成控制台</title>
-<style>
-* { box-sizing: border-box; margin: 0; padding: 0; }
-body { font-family: -apple-system, sans-serif; background: #f5f5f5; padding: 16px; max-width: 600px; margin: 0 auto; }
-h1 { font-size: 18px; margin: 16px 0; }
-.card { background: #fff; border-radius: 12px; padding: 16px; margin-bottom: 12px; }
-.progress { height: 8px; background: #eee; border-radius: 4px; overflow: hidden; margin: 12px 0; }
-.progress-bar { height: 100%; background: #2563eb; transition: width 0.3s; }
-.stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0; }
-.stat { background: #f9f9f9; padding: 10px; border-radius: 8px; text-align: center; }
-.stat .label { font-size: 12px; color: #666; }
-.stat .value { font-size: 18px; font-weight: bold; margin-top: 4px; }
-button { width: 100%; padding: 12px; border-radius: 8px; border: none; font-size: 16px; cursor: pointer; margin-bottom: 8px; }
-.btn-primary { background: #2563eb; color: #fff; }
-.btn-stop { background: #ef4444; color: #fff; }
-.btn-export { background: #10b981; color: #fff; }
-a { color: #2563eb; text-decoration: none; font-size: 14px; }
-.err { color: #ef4444; font-size: 14px; margin-top: 8px; }
-.log { font-size: 13px; padding: 6px 0; border-bottom: 1px solid #f0f0f0; font-family: monospace; }
-.log.done { color: #10b981; }
-.log.error { color: #ef4444; }
-.fs { font-size: 13px; padding: 6px 0; border-bottom: 1px solid #f0f0f0; }
-.fs strong { color: #2563eb; }
-</style>
+<link rel="stylesheet" href="/subpage.css?v=1">
 </head>
 <body>
 <h1 id="title">控制台</h1>
@@ -34,7 +12,7 @@ a { color: #2563eb; text-decoration: none; font-size: 14px; }
 
 <div class="card">
   <div class="progress"><div class="progress-bar" id="bar" style="width:0%"></div></div>
-  <div style="text-align:center;font-size:14px;color:#666" id="pct">0%</div>
+  <div style="text-align:center;font-size:14px;color:var(--text-dim)" id="pct">0%</div>
   <div class="stats">
     <div class="stat"><div class="label">当前章</div><div class="value" id="cur">0</div></div>
     <div class="stat"><div class="label">总章</div><div class="value" id="total">0</div></div>
@@ -106,7 +84,7 @@ async function refreshProgress() {
     const fs = await (await fetch('/api/projects/' + encodeURIComponent(name) + '/foreshadows')).json();
     document.getElementById('fs').innerHTML = fs.length
       ? fs.map(f => '<div class="fs"><strong>第' + (Number(f.plant_chapter) || 0) + '章</strong> ' + escHtml(f.plant_summary) + '</div>').join('')
-      : '<p style="color:#999;font-size:13px">暂无伏笔</p>';
+      : '<p style="color:var(--text-dim);font-size:13px">暂无伏笔</p>';
   } catch(e) {}
 }
 
