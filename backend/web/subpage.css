@@ -3,21 +3,21 @@
    用于 characters / console / foreshadows / keys / overview / read / settings
    ========================================================= */
 :root {
-  --bg: #090e10;
-  --card: #11181b;
-  --card-solid: #161e21;
-  --surface-2: #1b2528;
-  --border: rgba(200, 220, 214, 0.08);
-  --border-strong: rgba(200, 220, 214, 0.16);
-  --text: #edf2f0;
-  --text-dim: #9aa7a3;
-  --text-faint: #6b7a77;
-  --accent: #5ec2a8;
-  --accent-light: #7ad6be;
-  --accent-glow: rgba(94, 194, 168, 0.16);
+  --bg: #0b0d0c;
+  --card: #141817;
+  --card-solid: #191d1b;
+  --surface-2: #1f2422;
+  --border: rgba(220, 226, 222, 0.08);
+  --border-strong: rgba(220, 226, 222, 0.16);
+  --text: #f2f4f2;
+  --text-dim: #a0aaa4;
+  --text-faint: #707a75;
+  --accent: #52b85e;
+  --accent-light: #7bd184;
+  --accent-glow: rgba(82, 184, 94, 0.16);
   --red: #d96b6b;
   --orange: #c9a86a;
-  --blue: #7e9fae;
+  --blue: #8fa59b;
 }
 * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
 html { background: var(--bg); }
@@ -25,8 +25,8 @@ body {
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
   background: var(--bg);
   background-image:
-    radial-gradient(ellipse 700px 420px at 12% -10%, rgba(94, 194, 168, 0.07), transparent 62%),
-    radial-gradient(ellipse 560px 360px at 100% 110%, rgba(126, 159, 174, 0.05), transparent 64%);
+    radial-gradient(ellipse 700px 420px at 12% -10%, rgba(82, 184, 94, 0.07), transparent 62%),
+    radial-gradient(ellipse 560px 360px at 100% 110%, rgba(143, 165, 155, 0.05), transparent 64%);
   background-attachment: fixed;
   color: var(--text);
   padding: 20px 16px 40px;
@@ -70,18 +70,18 @@ button {
 }
 button:active { transform: translateY(1px); }
 .btn-primary { background: var(--accent); border-color: transparent; color: #05120e; font-weight: 600; }
-.btn-primary:hover { background: #6ed0b7; }
+.btn-primary:hover { background: #65c873; }
 .btn-ai { background: var(--accent); border-color: transparent; color: #05120e; font-weight: 600; }
-.btn-ai:hover { background: #6ed0b7; }
+.btn-ai:hover { background: #65c873; }
 .btn-stop { background: rgba(217, 107, 107, 0.14); border-color: rgba(217, 107, 107, 0.34); color: #e58a8a; }
-.btn-export { background: rgba(94, 194, 168, 0.10); border-color: rgba(94, 194, 168, 0.28); color: var(--accent-light); }
+.btn-export { background: rgba(82, 184, 94, 0.10); border-color: rgba(82, 184, 94, 0.28); color: var(--accent-light); }
 
 input, textarea, select {
   width: 100%;
   padding: 11px 12px;
   border-radius: 12px;
   border: 1px solid var(--border);
-  background: #0d1416;
+  background: #0c0f0e;
   color: var(--text);
   font-size: 15px;
   font-family: inherit;
@@ -92,7 +92,7 @@ input::placeholder, textarea::placeholder { color: var(--text-faint); }
 input:focus, textarea:focus, select:focus {
   outline: none;
   border-color: var(--accent);
-  background: #10191b;
+  background: #101412;
   box-shadow: 0 0 0 3px var(--accent-glow);
 }
 label { display: block; font-size: 13px; color: var(--text-dim); margin: 10px 0 5px; }
@@ -116,8 +116,8 @@ label { display: block; font-size: 13px; color: var(--text-dim); margin: 10px 0 
 .fs:last-child { border-bottom: none; }
 .fs strong { color: var(--text); }
 .tag { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; margin-right: 6px; background: rgba(255, 255, 255, 0.06); color: var(--text-dim); }
-.tag.active { background: rgba(126, 159, 174, 0.14); color: var(--blue); }
-.tag.resolved { background: rgba(94, 194, 168, 0.14); color: var(--accent-light); }
+.tag.active { background: rgba(143, 165, 155, 0.14); color: var(--blue); }
+.tag.resolved { background: rgba(82, 184, 94, 0.14); color: var(--accent-light); }
 .tag.overdue { background: rgba(217, 107, 107, 0.14); color: #e58a8a; }
 .tag.pending { background: rgba(255, 255, 255, 0.06); color: var(--text-dim); }
 
@@ -126,9 +126,9 @@ label { display: block; font-size: 13px; color: var(--text-dim); margin: 10px 0 
 .char:last-child { border-bottom: none; }
 .char-name { font-size: 15px; font-weight: 600; color: var(--text); }
 .char-role { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; margin-left: 8px; }
-.role-protagonist { background: rgba(94, 194, 168, 0.14); color: var(--accent-light); }
+.role-protagonist { background: rgba(82, 184, 94, 0.14); color: var(--accent-light); }
 .role-antagonist { background: rgba(217, 107, 107, 0.14); color: #e58a8a; }
-.role-support { background: rgba(126, 159, 174, 0.14); color: var(--blue); }
+.role-support { background: rgba(143, 165, 155, 0.14); color: var(--blue); }
 .char-detail { font-size: 13px; color: var(--text-dim); margin-top: 6px; line-height: 1.7; }
 
 /* API 配置 */
@@ -149,7 +149,7 @@ label { display: block; font-size: 13px; color: var(--text-dim); margin: 10px 0 
   font-size: 12px;
   transition: border-color 0.16s ease, background 0.16s ease;
 }
-.nav a:hover { border-color: var(--border-strong); background: #131b1e; color: var(--accent-light); }
+.nav a:hover { border-color: var(--border-strong); background: #181d1b; color: var(--accent-light); }
 
 /* 章节浏览 */
 body.reader { max-width: 760px; }
@@ -175,32 +175,36 @@ body.reader { max-width: 760px; }
 }
 
 /* =========================================================
-   v130 墨青玻璃 · 轻量版（方案 A：性能优先）
+   v140 石墨黑 × 翠绿 · 轻量玻璃（方案 A：性能优先）
    卡片不模糊；仅弹窗与浮层使用毛玻璃。
    ========================================================= */
 :root {
-  --bg: #070c0e;
-  --bg-deep: #05090b;
-  --card: #11181b;
-  --card-solid: #161e21;
-  --surface-2: #1b2528;
-  --glass-card: rgba(18, 27, 29, 0.58);
-  --glass-float: rgba(26, 39, 41, 0.84);
-  --glass-line: rgba(196, 228, 220, 0.10);
-  --glass-line-strong: rgba(196, 228, 220, 0.18);
+  --bg: #0b0d0c;
+  --bg-deep: #080a09;
+  --card: #141817;
+  --card-solid: #191d1b;
+  --surface-2: #1f2422;
+  --glass-card: rgba(18, 22, 20, 0.60);
+  --glass-float: rgba(24, 30, 27, 0.86);
+  --glass-line: rgba(232, 238, 233, 0.10);
+  --glass-line-strong: rgba(232, 238, 233, 0.18);
   --glass-inner: rgba(255, 255, 255, 0.06);
-  --border: rgba(196, 228, 220, 0.10);
-  --border-strong: rgba(196, 228, 220, 0.18);
-  --celadon-text: #b9e9dc;
-  --celadon-14: rgba(94, 194, 168, 0.14);
-  --celadon-line: rgba(122, 214, 190, 0.38);
-  --accent-glow: rgba(94, 194, 168, 0.14);
+  --border: rgba(232, 238, 233, 0.10);
+  --border-strong: rgba(232, 238, 233, 0.18);
+  --celadon-text: #d7f0d9;
+  --celadon-14: rgba(82, 184, 94, 0.14);
+  --celadon-line: rgba(123, 209, 132, 0.40);
+  --green-cta: #46a153;
+  --green-cta-hover: #52b061;
+  --green-cta-active: #3c8f49;
+  --green-ink: #07130a;
+  --accent-glow: rgba(82, 184, 94, 0.14);
 }
 body {
   background-color: var(--bg);
   background-image:
-    radial-gradient(ellipse 700px 420px at 12% -10%, rgba(94, 194, 168, 0.08), transparent 62%),
-    radial-gradient(ellipse 560px 360px at 100% 110%, rgba(90, 140, 160, 0.06), transparent 64%);
+    radial-gradient(ellipse 700px 420px at 12% -10%, rgba(82, 184, 94, 0.055), transparent 62%),
+    radial-gradient(ellipse 560px 360px at 100% 110%, rgba(150, 160, 154, 0.05), transparent 64%);
 }
 .card {
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0.015)), var(--glass-card);
@@ -210,7 +214,7 @@ body {
   backdrop-filter: none;
 }
 .stat {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.012)), rgba(18, 27, 29, 0.54);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.012)), rgba(18, 22, 20, 0.56);
   border: 1px solid var(--glass-line);
   box-shadow: inset 0 1px 0 var(--glass-inner);
 }
@@ -219,25 +223,26 @@ body {
   border: 1px solid var(--glass-line);
   box-shadow: inset 0 1px 0 var(--glass-inner);
 }
-.nav a:hover { background: linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.015)), rgba(22, 33, 35, 0.66); border-color: var(--glass-line-strong); color: var(--celadon-text); }
+.nav a:hover { background: linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.015)), rgba(22, 27, 25, 0.68); border-color: var(--glass-line-strong); color: var(--celadon-text); }
 button { background: rgba(255, 255, 255, 0.03); border-color: var(--glass-line); }
 .btn-primary, .btn-ai {
-  background: rgba(94, 194, 168, 0.18);
-  border: 1px solid var(--celadon-line);
-  color: var(--celadon-text);
+  background: var(--green-cta);
+  border: 1px solid rgba(123, 209, 132, 0.55);
+  color: var(--green-ink);
   font-weight: 600;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 6px 18px rgba(82, 184, 94, 0.16);
 }
-.btn-primary:hover, .btn-ai:hover { background: rgba(94, 194, 168, 0.26); }
-.btn-export { background: rgba(94, 194, 168, 0.10); border-color: rgba(122, 214, 190, 0.28); color: var(--celadon-text); }
-input, textarea, select { background: rgba(8, 13, 15, 0.62); border-color: var(--glass-line); }
-input:focus, textarea:focus, select:focus { background: rgba(10, 18, 20, 0.84); border-color: var(--accent); }
-.progress-bar { background: linear-gradient(90deg, rgba(94, 194, 168, 0.72), var(--accent-light)); }
-.badge-main { background: rgba(94, 194, 168, 0.18); border: 1px solid var(--celadon-line); color: var(--celadon-text); }
+.btn-primary:hover, .btn-ai:hover { background: var(--green-cta-hover); }
+.btn-primary:active, .btn-ai:active { background: var(--green-cta-active); }
+.btn-export { background: rgba(82, 184, 94, 0.10); border-color: rgba(123, 209, 132, 0.28); color: var(--celadon-text); }
+input, textarea, select { background: rgba(8, 10, 9, 0.62); border-color: var(--glass-line); }
+input:focus, textarea:focus, select:focus { background: rgba(10, 13, 12, 0.86); border-color: var(--accent); }
+.progress-bar { background: linear-gradient(90deg, rgba(82, 184, 94, 0.72), var(--accent-light)); }
+.badge-main { background: var(--green-cta); border: 1px solid rgba(123, 209, 132, 0.55); color: var(--green-ink); }
 
 /* 弹窗 / 浮层：强磨砂 */
 #modalOverlay {
-  background: rgba(2, 6, 7, 0.55) !important;
+  background: rgba(3, 5, 4, 0.55) !important;
   padding: 22px !important;
   box-sizing: border-box;
   -webkit-backdrop-filter: blur(4px) !important;
@@ -255,14 +260,14 @@ input:focus, textarea:focus, select:focus { background: rgba(10, 18, 20, 0.84); 
   max-width: 400px !important;
 }
 #modalOverlay input {
-  background: rgba(8, 13, 15, 0.62) !important;
+  background: rgba(8, 10, 9, 0.62) !important;
   border-color: var(--glass-line) !important;
 }
 #modalOverlay #modalOk {
-  background: rgba(94, 194, 168, 0.18) !important;
-  border: 1px solid var(--celadon-line) !important;
-  color: var(--celadon-text) !important;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
+  background: var(--green-cta) !important;
+  border: 1px solid rgba(123, 209, 132, 0.55) !important;
+  color: var(--green-ink) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18) !important;
 }
 #modalOverlay #modalCancel {
   background: rgba(255, 255, 255, 0.03) !important;
@@ -272,5 +277,5 @@ input:focus, textarea:focus, select:focus { background: rgba(10, 18, 20, 0.84); 
 #modalOverlay button { border-radius: 10px; font-family: inherit; }
 
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  #modalOverlay > div { background: rgba(16, 24, 26, 0.94) !important; }
+  #modalOverlay > div { background: rgba(18, 23, 21, 0.94) !important; }
 }
