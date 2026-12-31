@@ -1162,6 +1162,33 @@ def run_engine(project_name: str, total_chapters: int, on_event=None, stop_event
                         emit({"type": "warning", "chapter": chapter,
                               "msg": f"字数校正失败：{str(_e)[:80]}"})
 
+                    # ===== 对话偏少：只插入一场局部对话戏（不改原文，不整章重写）=====
+                    if toggles.get("style_guard", True):
+                        try:
+                            _dm0 = style_profile.measure(state["draft"])
+                            _dr0 = float(_dm0.get("dialog_ratio") or 0)
+                            if _dr0 < 0.08:
+                                _add_budget = int(rmax_words - length_guard.count(state["draft"]) - 20)
+                                if _add_budget >= 90:
+                                    emit({"type": "processing", "chapter": chapter,
+                                          "msg": f"对话占比偏低（{_dr0*100:.1f}%），尝试局部补一场对话戏（只插入，不改原文）"})
+                                    _dg = targeted.add_dialogue_scene(
+                                        project_name, state["draft"], canon=canon,
+                                        max_add_chars=min(320, _add_budget),
+                                        forbidden_words=canon.get("forbidden_words", ""))
+                                    if _dg.get("changed"):
+                                        state["draft"] = _dg["draft"]
+                                        emit({"type": "step", "chapter": chapter,
+                                              "msg": f"已局部补对话（+{_dg.get('added_chars', 0)} 字，对话占比 {_dr0*100:.1f}%→{float(_dg.get('ratio_after') or 0)*100:.1f}%）"})
+                                    else:
+                                        emit({"type": "warning", "chapter": chapter,
+                                              "msg": "局部补对话未采用：" + str(_dg.get("reason") or "未产出可用段落")[:80]})
+                                else:
+                                    emit({"type": "warning", "chapter": chapter,
+                                          "msg": f"对话占比偏低（{_dr0*100:.1f}%），但字数余量不足，跳过局部补对话"})
+                        except Exception as _exc_dg:
+                            _diag.swallow(__name__, _exc_dg)
+
                     # 检查是否暂停
                     if stopped():
                         raise InterruptedError("用户暂停")

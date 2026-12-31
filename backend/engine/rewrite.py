@@ -371,6 +371,96 @@ def repair_batch(project: str, draft: str, plan: dict, *, forbid_terms: list | N
             "log": log, "indices": used}
 
 
+def add_dialogue_scene(project: str, draft: str, *, canon: dict | None = None,
+                       max_add_chars: int = 320, forbidden_words: str = "") -> dict:
+    """对话占比过低时，只在原文中插入一小段对话戏，不改写/不删除原文任何段落。
+
+    这是“局部补对话”，不是整章重写：模型只能返回插入位置和新段落，原有段落由代码原样保留并拼回。
+    返回 {"ok","changed","draft","added_chars","ratio_before","ratio_after","log","reason"}。
+    """
+    draft = draft or ""
+    if not draft.strip():
+        return {"ok": False, "changed": False, "draft": draft, "reason": "正文为空"}
+    max_add_chars = max(0, min(int(max_add_chars or 0), 420))
+    if max_add_chars < 90:
+        return {"ok": True, "changed": False, "draft": draft, "reason": "字数余量不足 90 字，跳过补对话"}
+    paras = _split(draft)
+    nonempty_idx = [i for i, p in enumerate(paras) if p.strip()]
+    if not nonempty_idx:
+        return {"ok": False, "changed": False, "draft": draft, "reason": "没有可插入的段落"}
+    before = style_profile.measure(draft)
+    ratio_before = float(before.get("dialog_ratio") or 0)
+    canon = canon if isinstance(canon, dict) else {}
+    listing = []
+    for i in nonempty_idx:
+        listing.append(f"[{i}] {paras[i].strip()[:240]}")
+    prompt = f"""你是网络小说编辑。下面这章对话戏明显偏少。请在完全保留原文的前提下，在合适位置【插入】一小段两人对话戏；不改写、不删除原文任何段落。
+
+【硬要求】
+- 只输出插入的新段落，不要重写原文；
+- after_para 表示插在编号为几的段落之后（编号从 0 开始，取上面列出的编号之一）；插在第一段前填 -1；
+- 新内容 2–4 段，总字数 150–{max_add_chars} 字，至少 3 个来言去语回合；
+- 用对话推进当前场景的冲突、交易或信息透露；只能使用正文中已出现的人物姓名，不许新增人物、设定、物件，不许改写已发生事件；
+- 不许用引号只写规则、标语或拟声词充数，不要旁白总结；
+- 插入不能造成前后矛盾，不能提前泄露后文答案。
+
+【正文（段落编号｜原文）】
+{chr(10).join(listing)[:5000]}
+
+只输出 JSON：{{"after_para": 12, "paras": ["“……”", "“……”"]}}
+不要解释。"""
+    try:
+        raw = llm.chat(messages=[{"role": "user", "content": prompt}],
+                       temperature=0.75, max_tokens=900, role="reviewer", stage="dialogue_patch")
+    except Exception as e:
+        return {"ok": False, "changed": False, "draft": draft, "reason": "调用失败：" + str(e)[:80]}
+    data = _oc.extract_json(raw) or {}
+    if not isinstance(data, dict):
+        return {"ok": False, "changed": False, "draft": draft, "reason": "模型没有返回 JSON"}
+    try:
+        after = int(data.get("after_para"))
+    except Exception:
+        return {"ok": False, "changed": False, "draft": draft, "reason": "after_para 无效"}
+    if after != -1 and after not in nonempty_idx:
+        return {"ok": False, "changed": False, "draft": draft, "reason": "after_para 不在段落编号内"}
+    raw_new = data.get("paras")
+    if isinstance(raw_new, str):
+        raw_new = [raw_new]
+    if not isinstance(raw_new, list):
+        return {"ok": False, "changed": False, "draft": draft, "reason": "没有返回新段落"}
+    new_paras = []
+    for x in raw_new[:5]:
+        t = str(x or "").strip().strip("\"")
+        if t:
+            new_paras.append(t)
+    if not new_paras:
+        return {"ok": False, "changed": False, "draft": draft, "reason": "新段落为空"}
+    total_new = sum(len(x) for x in new_paras)
+    if total_new < 60 or total_new > max_add_chars + 60:
+        return {"ok": False, "changed": False, "draft": draft,
+                "reason": f"新增字数不合要求（{total_new} 字，预算 {max_add_chars} 字）"}
+    joined_new = "".join(new_paras)
+    if joined_new.count("“") < 2 or joined_new.count("”") < 2:
+        return {"ok": False, "changed": False, "draft": draft, "reason": "新内容对话引号太少，不算对话戏"}
+    existing = set(p.strip() for p in paras if p.strip())
+    if any(p in existing for p in new_paras):
+        return {"ok": False, "changed": False, "draft": draft, "reason": "新段落与原文重复"}
+    forbidden = [w.strip() for w in str(forbidden_words or "").split(",") if w.strip()]
+    if any(w in joined_new for w in forbidden):
+        return {"ok": False, "changed": False, "draft": draft, "reason": "新内容命中禁写词"}
+    insert_at = 0 if after == -1 else after + 1
+    new_draft = _join(paras[:insert_at] + new_paras + paras[insert_at:])
+    after_m = style_profile.measure(new_draft)
+    ratio_after = float(after_m.get("dialog_ratio") or 0)
+    if ratio_after <= ratio_before + 0.01:
+        return {"ok": False, "changed": False, "draft": draft,
+                "reason": f"补完后对话占比未明显提升（{ratio_before*100:.1f}%→{ratio_after*100:.1f}%）"}
+    return {"ok": True, "changed": True, "draft": new_draft,
+            "added_chars": total_new, "ratio_before": round(ratio_before, 4),
+            "ratio_after": round(ratio_after, 4), "after_para": after,
+            "log": [{"after_para": after, "added_paras": len(new_paras), "added_chars": total_new}]}
+
+
 def normalize(project: str, text: str, passes: int = 2) -> dict:
     """只做“保底排版”的机械规整，不再按平均句长/短句占比硬切。
 

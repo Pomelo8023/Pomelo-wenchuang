@@ -1053,6 +1053,11 @@ async function startGen() {
     if (document.getElementById('page-projects')) showPage('projects');
     return;
   }
+  // 从项目列表直接点“继续”时，当前项目的设定还没加载到表单里；
+  // 先加载一次再保存，避免误报“设定还没加载出来”而其实后端设定已经保存好。
+  if (window._settingsLoadedFor !== currentProject) {
+    try { await loadSettings(); } catch (e) {}
+  }
   // 开写前先把页面上的设定（包括 AI 一键生成自动填好的“主角名”）落盘，
   // 否则后端校验读到的还是旧的/空的 canon.json，就会出现“明明填了主角名，却说没填”。
   try {

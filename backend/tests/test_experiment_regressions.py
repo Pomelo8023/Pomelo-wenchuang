@@ -93,3 +93,44 @@ def test_final_gate_single_prompt_leak_is_warning_not_block():
     g = final_gate.check(draft, words_min=1500, words_max=2500)
     assert not any("提示词" in p for p in (g.get("problems") or []))
     assert any("提示词" in w for w in (g.get("warnings") or []))
+
+def test_add_dialogue_scene_only_inserts_and_keeps_original(monkeypatch):
+    from engine import rewrite
+    orig = ("林野把外套翻面，抖掉袖口沾着的灰。走廊尽头的灯管闪了两下，熄灭。\n\n"
+            "黑暗里传来湿漉漉的咀嚼声。他屏住呼吸，脚底蹭过瓷砖。\n\n"
+            "他转身看向墙边的公告栏，那里只剩下一张撕去一角的白纸。\n\n"
+            "纸面印着红色编号，像被指甲抠出来过。他伸手去拿，指尖发凉。")
+    new_lines = [
+        "“你听见了吗？”林野压低声音，指尖停在纸边。",
+        "“别碰。”身后的同学攥住他的袖口，声音发抖，“上一个碰这张纸的人，现在还躺在医务室。”",
+        "林野收回手，盯着那行红字：“那更要弄清楚，纸背面改了什么。”",
+    ]
+    import json
+    monkeypatch.setattr(rewrite.llm, "chat", lambda **kw: json.dumps({"after_para": 1, "paras": new_lines}, ensure_ascii=False))
+    out = rewrite.add_dialogue_scene("_no_project_", orig, canon={"protagonist_name": "林野"})
+    assert out["changed"] is True
+    assert out["ratio_after"] > out["ratio_before"]
+    for line in orig.split("\n\n"):
+        assert line in out["draft"]
+    for line in new_lines:
+        assert line in out["draft"]
+    assert out["draft"].index(new_lines[0]) > out["draft"].index("黑暗里传来")
+
+
+def test_add_dialogue_scene_rejects_out_of_range_anchor(monkeypatch):
+    from engine import rewrite
+    orig = "林野站在走廊里。\n\n灯管闪了两下。"
+    import json
+    monkeypatch.setattr(rewrite.llm, "chat", lambda **kw: json.dumps({"after_para": 99, "paras": ["“走。”他说。", "“好。”她答。"]}, ensure_ascii=False))
+    out = rewrite.add_dialogue_scene("_no_project_", orig)
+    assert out["changed"] is False
+    assert out["draft"] == orig
+
+
+def test_startgen_loads_settings_before_save_for_unloaded_project():
+    from pathlib import Path
+    src = (Path(__file__).resolve().parents[1] / "web" / "app.js").read_text(encoding="utf-8")
+    i = src.index("async function startGen()")
+    block = src[i:i + 1600]
+    assert "if (window._settingsLoadedFor !== currentProject)" in block
+    assert block.index("await loadSettings()") < block.index("saveSettings(")
