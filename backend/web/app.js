@@ -1106,6 +1106,10 @@ async function startGen() {
     await myAlert(j.message || '全书章节已经齐全，不需要继续生成。', '已经写完');
     return;
   }
+  if (j.status === 'already_running') {
+    toast('当前任务还在运行中，请稍候再试', 'err');
+    return;
+  }
   if (j.start_chapter) toast('自动接着第' + j.start_chapter + '章继续写，已写章节会自动跳过');
   showPage('console');
 }
@@ -1126,10 +1130,30 @@ function viewCurrent() {
 
 async function rewriteSelectedChapter() {
   const chNum = parseInt(document.getElementById('rewriteChapterSelect').value);
-  if (!chNum) {
+  if (!chNum || !currentProject) {
     await myAlert('请先选择要重写的章节！', '提示');
     return;
   }
+  const noteEl = document.getElementById('rewriteNote');
+  const note = noteEl ? noteEl.value.trim() : '';
+  const ok = await myConfirm('确定重写第' + chNum + '章吗？\n\n⚠️ 会重新规划本章任务单并用新内容覆盖已有章节' + (note ? '\n重写要求：' + note : ''), '确认重写');
+  if (!ok) return;
+  // 先停止可能正在运行的任务，等它真正退出后再启动，避免撞上 already_running
+  try {
+    await fetch('/api/generate/stop', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({project_name: currentProject})
+    });
+  } catch (e) {}
+  let stopped = false;
+  for (let i = 0; i < 30; i++) {
+    await new Promise(r => setTimeout(r, 500));
+    try {
+      const pr = await (await fetch('/api/projects/' + encodeURIComponent(currentProject) + '/progress')).json();
+      if (!pr || !pr.status || !['running', 'writing', 'generating', 'queued', 'pending'].includes(String(pr.status))) { stopped = true; break; }
+    } catch (e) {}
+  }
+  if (!stopped) { toast('上一任务还没停稳，请稍后再点重写', 'err'); return; }
   // 从后端读真实 total_chapters
   let total = 100;
   try {
@@ -1137,18 +1161,45 @@ async function rewriteSelectedChapter() {
     if (pr.total_chapters) total = pr.total_chapters;
   } catch(e) {}
   const wordsFixed = parseInt(document.getElementById('sWords')?.value) || 2000;
-  fetch('/api/generate/stop', {
-    method: 'POST', headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({project_name: currentProject})
-  }).then(() => {
-    setTimeout(() => {
-      fetch('/api/generate/start', {
-        method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({project_name: currentProject, total_chapters: total, words_per: wordsFixed, start_chapter: chNum, end_chapter: chNum})
-      });
-      toast('已重新生成第' + chNum + '章');
-    }, 1000);
-  });
+  sessionStorage.setItem('gen_project', currentProject);
+  let sr, rj = {};
+  try {
+    sr = await fetch('/api/generate/start', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({project_name: currentProject, total_chapters: total, words_per: wordsFixed, start_chapter: chNum, end_chapter: chNum, force_replan: true, rewrite_note: note})
+    });
+    try { rj = await sr.json(); } catch (e) {}
+  } catch (e) {
+    toast('重写启动失败：' + e.message, 'err');
+    return;
+  }
+  if (sr.status === 404 || sr.status === 410) { await handleProjectGone('这本书已被删除，已返回书架'); return; }
+  if (!sr.ok) {
+    const d = typeof rj.detail === 'string' ? rj.detail : (rj.error || '启动失败');
+    toast(d, 'err');
+    return;
+  }
+  if (rj.status === 'already_running') { toast('当前任务还在运行中，请稍候再试', 'err'); return; }
+  toast('已开始重写第' + chNum + '章（将重新规划本章）');
+  showPage('console');
+  setTimeout(() => { loadProjects(); }, 1000);
+}
+
+async function viewRejectedDraft() {
+  if (!currentProject) { toast('请先选择一本书', 'err'); return; }
+  try {
+    const r = await fetch('/api/projects/' + encodeURIComponent(currentProject) + '/drafts/rejected/latest');
+    let j = {};
+    try { j = await r.json(); } catch (e) {}
+    if (r.status === 404) { toast(j.detail || '暂无被拒收的草稿'); return; }
+    if (!r.ok) { toast(j.detail || '加载失败', 'err'); return; }
+    const reasons = (j.reasons || []).map(x => '· ' + x).join('\n') || '· 未记录';
+    const body = document.getElementById('modalBody');
+    if (body) { body.style.whiteSpace = 'pre-wrap'; body.style.maxHeight = '55vh'; body.style.overflowY = 'auto'; body.style.wordBreak = 'break-word'; }
+    await myAlert('第' + j.chapter + '章 · ' + (j.created_at || '') + ' · ' + (j.chars || 0) + '字\n拒收原因：\n' + reasons + '\n\n' + (j.content || ''), '拒收草稿');
+  } catch (e) {
+    toast('加载失败：' + e.message, 'err');
+  }
 }
 
 async function drawWordChart() {

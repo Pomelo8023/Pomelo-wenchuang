@@ -31,10 +31,59 @@ from main import (
 router = APIRouter()
 
 
+def _parse_outline_json(text: str):
+    """从模型输出中解析 JSON：兼容 ```json 代码块/前后解释文字；解析失败返回 None。"""
+    import re as _re
+    s = (text or "").strip()
+    if not s:
+        return None
+    if s.startswith("```"):
+        try:
+            s2 = s.split("\n", 1)[1]
+            if "```" in s2:
+                s2 = s2.rsplit("```", 1)[0]
+            s = s2.strip()
+        except Exception:
+            pass
+    for cand in (s,):
+        try:
+            data = json.loads(cand)
+            if isinstance(data, dict):
+                return data
+        except Exception:
+            pass
+    m = _re.search(r"\{[\s\S]*\}", s)
+    if m:
+        try:
+            data = json.loads(m.group())
+            if isinstance(data, dict):
+                return data
+        except Exception:
+            pass
+    return None
+
+
+def _repair_outline_json(raw_text: str, err: str, temperature: float, max_tokens: int):
+    """模型输出不是合法 JSON 时，追加一次“只修 JSON 不改内容”的自动重试。"""
+    try:
+        prompt = (
+            "下面这段内容本应是严格 JSON，但解析失败（" + str(err)[:160] + "）。"
+            "请在不增删关键内容、不改写设定的前提下，把它修复成合法 JSON。"
+            "注意补全被截断的引号/括号，去掉多余逗号和解释文字；只输出 JSON，不要代码块，不要解释。\n\n"
+            + str(raw_text or "")[:9000]
+        )
+        fixed = chat(messages=[{"role": "user", "content": prompt}],
+                     temperature=temperature, max_tokens=min(int(max_tokens or 16000), 16000))
+        return _parse_outline_json(fixed)
+    except Exception:
+        return None
+
+
 @router.post("/api/generate/outline")
 def gen_outline(req: OutlineRequest):
     # 根据用户设定的总章数，计算分卷和阶段的章节范围
     total = req.chapters
+    _outline_asked = min(int(total or 0), 120)  # 单次只要求前 120 章逐章大纲，避免长书输出被截断
     phases_count = 4  # 4个阶段
     phase_chapters = total // phases_count
     # 题材留"自动"时先粗判一个，别让模型收到"风格：自动"这种没信息量的输入
@@ -142,7 +191,7 @@ def gen_outline(req: OutlineRequest):
   "gold_finger": "金手指/核心爽点（根据题材自动匹配最适合的形式：系统/血脉/重生记忆/穿越优势/特殊能力；年代文优先用重生记忆）",
   "villain": "主要反派（一句话）",
   "outline": "总大纲（分3-5卷，每卷一句话）",
-  "chapter_outline": "每章大纲（每章一句话，共{total}章，格式：第1章：xxx\n第2章：xxx\n...）",
+  "chapter_outline": "每章大纲（每章一句话，共{_outline_asked}章，格式：第1章：xxx\n第2章：xxx\n...）",
   "phases": [
     {{"chapters": "1-{phase_chapters}", "summary": "第1阶段：主角登场，建立初步优势"}},
     {{"chapters": "{phase_chapters+1}-{phase_chapters*2}", "summary": "第2阶段：势力扩大，遇到更强对手"}},
@@ -160,6 +209,9 @@ def gen_outline(req: OutlineRequest):
 3. style_anchors 和 taboos 必须具体到"怎么写"，不要写"要精彩""要有张力"。
 4. 所有设定都要能落到正文细节：价格、票据、器物、称呼、交通方式。
 直接输出 JSON。"""
+    if total > _outline_asked:
+        prompt += (f"\n\n注意：总章节数 {total} 章，单次输出只列前 {_outline_asked} 章逐章大纲"
+                   f"（第1章到第{_outline_asked}章）；其余章节用卷级大纲/阶段承接，不要逐章列出，避免输出被截断。")
     # 加上题材规则
     from engine.genres import get_genre_rules
     genre_rules = get_genre_rules(req.style)
@@ -183,14 +235,13 @@ def gen_outline(req: OutlineRequest):
         messages=[{"role": "user", "content": prompt}],
         temperature=temperature, max_tokens=max_tokens,
     )
-    if text.startswith("```"):
-        text = text.split("\n", 1)[1].rsplit("```", 1)[0].strip()
-    try:
-        result = json.loads(text)
-    except json.JSONDecodeError:
-        raise HTTPException(502, "大纲生成失败：模型返回非 JSON 格式，请重试")
+    result = _parse_outline_json(text)
     if not isinstance(result, dict):
-        raise HTTPException(502, "大纲生成失败：模型返回格式不对，请重试")
+        # 输出可能被截断/夹了说明文字：自动做一次只修 JSON 的模型重试，失败再报错
+        _first_err = "输出不是合法 JSON 对象（可能被截断）"
+        result = _repair_outline_json(text, _first_err, temperature, max_tokens)
+    if not isinstance(result, dict):
+        raise HTTPException(502, "大纲生成失败：模型返回非 JSON 格式（已自动重试一次仍未成功），请重试")
 
     # 主角字段归一：有的模型会只给 protagonist / main_character，或某个字段为空。
     # 页面与 canon 都统一读 protagonist_name，这里一次对齐两个字段，避免“AI 明明写了

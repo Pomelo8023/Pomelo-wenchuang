@@ -120,6 +120,14 @@ def ensure_plan(proj_dir, chapter: int, beat: dict | None, words_min: int = 1800
     old = get_plan(proj_dir, chapter)
     # status=failed：上一轮多次没过质检停在/放弃这张任务单，续跑时必须重新规划，不许继续复用坏任务单
     if old and not validate(old) and not force and str(old.get("status") or "") != "failed":
+        # 字数目标跟随当前设定（用户改了每章字数后，不能让旧任务单里的旧目标继续生效）
+        try:
+            cur = [int(words_min), int(words_max)]
+            if list(old.get("word_target") or []) != cur:
+                old["word_target"] = cur
+                save_plan(proj_dir, chapter, old)
+        except Exception:
+            pass
         return old
     plan = normalize(beat or {}, chapter, words_min, words_max)
     problems = validate(plan)

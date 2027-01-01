@@ -25,6 +25,22 @@ from engine.prose_clean import _era_cleaner, _mechanical_dedupe, _try_fix_duplic
 from engine.progress_state import ProgressTracker, _completion_plan
 from engine.text_utils import safe_str
 from engine import chapter_pipeline as _pipe
+from engine import draft_store as _drafts
+import hashlib
+
+
+def _try_fix_duplicates_once(state: dict, project_name, draft, problems, canon, plan, chapter, emit):
+    """同一份草稿只允许调用一次模型做重复段定向修复；修不掉后后续阶段不再重复烧 Token。"""
+    try:
+        sig = hashlib.sha1((draft or "").encode("utf-8", "ignore")).hexdigest()
+    except Exception:
+        sig = ""
+    seen = state.setdefault("_dup_fix_seen", set())
+    if sig and sig in seen:
+        return draft, False
+    if sig:
+        seen.add(sig)
+    return _try_fix_duplicates(project_name, draft, problems, canon, plan, chapter, emit)
 
 _log_write_warned = False
 # 每章完整草稿（含写手首稿、写手判废重写、审稿重写、落库前返修）累计上限：
@@ -260,7 +276,8 @@ def _snapshot_db(db_path, target):
 
 
 
-def run_engine(project_name: str, total_chapters: int, on_event=None, stop_event=None, start_chapter: int = 1, end_chapter: int = 0, skip_existing: bool = False):
+def run_engine(project_name: str, total_chapters: int, on_event=None, stop_event=None, start_chapter: int = 1, end_chapter: int = 0, skip_existing: bool = False,
+               force_replan: bool = False, rewrite_note: str = ""):
     """
     确定性 Engine 主循环：
     - 每轮从 Store 读事实
@@ -492,6 +509,23 @@ def run_engine(project_name: str, total_chapters: int, on_event=None, stop_event
                 truth.set_canon(canon)
                 emit({"type": "step", "chapter": chapter, "msg": f"全书大纲已生成：{len(outline.get('phases',[]))}个阶段、{len(outline.get('events',[]))}个核心事件"})
 
+            # ===== 章内断点：上次暂停/进程退出前写手已完成的工作稿，任务单一致就直接复用 =====
+            _wd_force = bool(force_replan and (not end_chapter or chapter == start_chapter))
+            if not _wd_force:
+                try:
+                    from engine import plan_store as _psW
+                    _wd_plan = _psW.get_plan(proj_dir, chapter)
+                    if _wd_plan and not _psW.validate(_wd_plan) and str(_wd_plan.get("status") or "") != "failed":
+                        _wd_txt = _drafts.load_working(proj_dir, chapter, _wd_plan)
+                        if _wd_txt:
+                            state["draft"] = _wd_txt
+                            state["has_current_draft"] = True
+                            emit({"type": "step", "chapter": chapter,
+                                  "msg": f"发现上次未提交的工作稿（{len(_wd_txt)} 字），直接进入审稿/落库，不重新写作"})
+                except Exception as _exc_wd:
+                    _diag.swallow(__name__, _exc_wd)
+                    _wd_txt = None
+
             # ===== Route 决策循环 =====
             while not state["is_completed"] and not state["is_committed"]:
                 # 每步都检查暂停
@@ -531,13 +565,26 @@ def run_engine(project_name: str, total_chapters: int, on_event=None, stop_event
                     emit({"type": "step", "chapter": chapter, "msg": "正在生成情感曲线..."})
                     arc = truth.get_emotional_arc()
                     emit({"type": "step", "chapter": chapter, "msg": "正在生成本章大纲（beat）..."})
-                    # 已落盘且合格的任务单直接复用：重跑/续跑不再重新规划（省 2–4 分钟，也避免两次规划结果不一致）
+                    # 已落盘且合格的任务单直接复用（续跑/暂停恢复）；重写模式强制重建任务单，避免“重写只换措辞”
+                    _force_this_plan = bool(force_replan and (not end_chapter or chapter == start_chapter))
+                    _wmin_p, _wmax_p = length_guard.target_of(canon)
                     _reuse_plan = None
                     try:
-                        from engine import plan_store as _psR
-                        _op = _psR.get_plan(proj_dir, chapter)
-                        if _op and not _psR.validate(_op) and str(_op.get("status") or "") != "failed":
-                            _reuse_plan = _op
+                        if not _force_this_plan:
+                            from engine import plan_store as _psR
+                            _op = _psR.get_plan(proj_dir, chapter)
+                            if _op and not _psR.validate(_op) and str(_op.get("status") or "") != "failed":
+                                # 字数目标以当前设定为准：用户中途改过每章字数时，旧任务单里的目标不能继续写进提示词
+                                try:
+                                    if list(_op.get("word_target") or []) != [_wmin_p, _wmax_p]:
+                                        _op["word_target"] = [_wmin_p, _wmax_p]
+                                        _psR.save_plan(proj_dir, chapter, _op)
+                                except Exception as _exc_wt:
+                                    _diag.swallow(__name__, _exc_wt)
+                                _reuse_plan = _op
+                        else:
+                            emit({"type": "step", "chapter": chapter,
+                                  "msg": "重写模式：强制重新规划本章任务单（不复用旧任务单）"})
                     except Exception as _exc:
                         _diag.swallow(__name__, _exc)
                     if _reuse_plan is not None:
@@ -549,9 +596,18 @@ def run_engine(project_name: str, total_chapters: int, on_event=None, stop_event
                             _hint = context.chapter_hint(canon, chapter)
                         except Exception as _exc:
                             _diag.swallow(__name__, _exc)
+                        _rewrite_fix = ""
+                        if _force_this_plan:
+                            _rewrite_fix = (
+                                "这是用户要求的本章重写：必须换一种推进方式/冲突设计，不能照搬旧版本情节和台词。"
+                                "仍然遵守设定、人物与全书连续性，章末落点必须与本章节拍一致。"
+                            )
+                            _note = str(rewrite_note or "").strip()[:300]
+                            if _note:
+                                _rewrite_fix += f"用户重写要求：{_note}。"
                         beat = director.generate_chapter_beat(chapter, total_chapters, canon, active_hooks, arc,
                                                               scenes_enabled=toggles.get("scenes", True),
-                                                              chapter_hint=_hint,
+                                                              chapter_hint=_hint, fix_note=_rewrite_fix,
                                                               prev_handoff=_prev_handoff)
                         if toggles.get("beat_lib", True):
                             try:
@@ -565,7 +621,7 @@ def run_engine(project_name: str, total_chapters: int, on_event=None, stop_event
                                     _b2 = director.generate_chapter_beat(
                                         chapter, total_chapters, canon, active_hooks, arc,
                                         scenes_enabled=toggles.get("scenes", True),
-                                        fix_note="；".join(_hard) + "。重写时必须让节拍表覆盖到位。",
+                                        fix_note="；".join(_hard) + "。重写时必须让节拍表覆盖到位。" + ((" " + _rewrite_fix) if _force_this_plan else ""),
                                         prev_handoff=_prev_handoff)
                                     beatlib.normalize(_b2)
                                     if len(_b2.get("must_cover_nodes") or []) >= len(beat.get("must_cover_nodes") or []) and not _b2.get("beat_issues"):
@@ -591,7 +647,7 @@ def run_engine(project_name: str, total_chapters: int, on_event=None, stop_event
                                 fix_note="上一版任务单自相矛盾，必须全部改掉：" + _au_msg +
                                          "。硬要求：必发生节点最后拿到东西的人必须和章末落点里拿着东西的人是同一个人；"
                                          "必发生里出现的人物都写进 characters；must_not 不许否定必发生；同一件事只做一次；"
-                                         "必须接住上一章交接便条，不能退回更早的画面重写。",
+                                         "必须接住上一章交接便条，不能退回更早的画面重写。" + ((" " + _rewrite_fix) if _force_this_plan else ""),
                                 prev_handoff=_prev_handoff)
                             try:
                                 if toggles.get("beat_lib", True):
@@ -618,7 +674,8 @@ def run_engine(project_name: str, total_chapters: int, on_event=None, stop_event
                     # 任务单里的"字数目标"用目标带(±5%)，给写手一个窄目标，成品自然落在合格带(±10%)里
                     _wmin_p, _wmax_p = length_guard.target_of(canon)
                     try:
-                        _plan = _ps.ensure_plan(proj_dir, chapter, beat, _wmin_p, _wmax_p)
+                        _plan = _ps.ensure_plan(proj_dir, chapter, beat, _wmin_p, _wmax_p,
+                                                force=_force_this_plan)
                     except Exception as _pe:
                         # 任务单不合格/生成异常：先按问题重新规划一次，不再一次不合格就把整本停掉
                         _pe_msg = str(_pe)[:160]
@@ -637,7 +694,8 @@ def run_engine(project_name: str, total_chapters: int, on_event=None, stop_event
                                     beatlib.normalize(_b3)
                             except Exception as _exc:
                                 _diag.swallow(__name__, _exc)
-                            _plan = _ps.ensure_plan(proj_dir, chapter, _b3, _wmin_p, _wmax_p)
+                            _plan = _ps.ensure_plan(proj_dir, chapter, _b3, _wmin_p, _wmax_p,
+                                                    force=_force_this_plan)
                             beat = _b3
                         except Exception as _pe2:
                             _msg = f"第{chapter}章任务单两次都不合格，跳过本章：{str(_pe2)[:140]}"
@@ -855,8 +913,8 @@ def run_engine(project_name: str, total_chapters: int, on_event=None, stop_event
                             if not _chk["ok"]:
                                 _probs0 = list(_chk.get("problems") or [])
                                 if any(str(p).startswith(_DUP_PREFIXES) for p in _probs0):
-                                    _draft2, _fixed_dup = _try_fix_duplicates(
-                                        project_name, draft, _probs0, canon, state.get("plan"), chapter, emit)
+                                    _draft2, _fixed_dup = _try_fix_duplicates_once(
+                                        state, project_name, draft, _probs0, canon, state.get("plan"), chapter, emit)
                                     if _fixed_dup:
                                         draft = _draft2
                                         _n_w = length_guard.count(draft)
@@ -942,6 +1000,10 @@ def run_engine(project_name: str, total_chapters: int, on_event=None, stop_event
                     
                     state["has_current_draft"] = True
                     state["draft"] = draft
+                    try:
+                        _drafts.save_working(proj_dir, chapter, draft, state.get("plan"), source="writer")
+                    except Exception as _exc_wd2:
+                        _diag.swallow(__name__, _exc_wd2)
                     print(f"[ENGINE] 第{chapter}章 write_chapter完成, draft长度={len(draft)}")
 
                 elif action == "review_chapter":
@@ -960,8 +1022,8 @@ def run_engine(project_name: str, total_chapters: int, on_event=None, stop_event
                                 _g0 = _fg0.check(state["draft"], 0, 0, canon=canon, plan=state.get("plan"))
                                 _gp0 = list(_g0.get("problems") or [])
                                 if any(str(p).startswith(_DUP_PREFIXES) for p in _gp0):
-                                    _draft_r, _fixed_dup0 = _try_fix_duplicates(
-                                        project_name, state["draft"], _gp0, canon, state.get("plan"), chapter, emit)
+                                    _draft_r, _fixed_dup0 = _try_fix_duplicates_once(
+                                        state, project_name, state["draft"], _gp0, canon, state.get("plan"), chapter, emit)
                                     if _fixed_dup0:
                                         state["draft"] = _draft_r
                                         _gp0 = []
@@ -1658,8 +1720,8 @@ def run_engine(project_name: str, total_chapters: int, on_event=None, stop_event
                         _gz_dups = [p for p in (_gz.get("problems") or []) if str(p).startswith(_DUP_PREFIXES)]
                         if _gz_dups:
                             try:
-                                _d_fix, _dup_fixed = _try_fix_duplicates(
-                                    project_name, state["draft"], _gz.get("problems") or [],
+                                _d_fix, _dup_fixed = _try_fix_duplicates_once(
+                                    state, project_name, state["draft"], _gz.get("problems") or [],
                                     canon, state.get("plan"), chapter, emit)
                                 if _dup_fixed and _d_fix:
                                     state["draft"] = _d_fix
@@ -1742,6 +1804,18 @@ def run_engine(project_name: str, total_chapters: int, on_event=None, stop_event
                             print(f"[GATE] 第{chapter}章拦下（{len(_gate_problems)}项）：{_rej[:300]}", flush=True)
                             emit({"type": "warning", "chapter": chapter,
                                   "msg": f"总闸门拦下（共 {len(_gate_problems)} 项）：{_rej[:150]}"})
+                            # 拒收前先把草稿留档：用户花了 Token 的正文不能凭空消失，可人工查看/修改后再重试
+                            _rej_saved = {}
+                            try:
+                                _rej_saved = _drafts.save_rejected(
+                                    proj_dir, chapter, state["draft"], _gz["problems"],
+                                    title=str(pp.get("title") or ""))
+                            except Exception as _exc_rd:
+                                _diag.swallow(__name__, _exc_rd)
+                            try:
+                                _drafts.clear_working(proj_dir, chapter)
+                            except Exception as _exc_wc:
+                                _diag.swallow(__name__, _exc_wc)
                             try:
                                 if getattr(conn, "in_atomic", False):
                                     conn.end_atomic(False)
@@ -1750,14 +1824,18 @@ def run_engine(project_name: str, total_chapters: int, on_event=None, stop_event
                             except Exception as _exc:
                                 _diag.swallow(__name__, _exc)
                             # 硬规则：禁止整章重写。落库前的一次性局部修复已经跑过；修不掉就停在本章，
-                            # 回滚未落库草稿（不污染正文/记忆），不自动另写一整章，由用户决定手动改/补写。
+                            # 回滚未提交写入（不污染正文/记忆），草稿另存 story/drafts/，由用户查看/重试。
                             try:
                                 from engine import incidents as _inc_gz
-                                _inc_gz.log(proj_dir, "GATE_REJECT", _rej[:200], "abort", chapter)
+                                _inc_gz.log(proj_dir, "GATE_REJECT",
+                                            _rej[:200] + ("；草稿：" + str(_rej_saved.get("path", "")) if _rej_saved else ""),
+                                            "abort", chapter)
                             except Exception as _exc:
                                 _diag.swallow(__name__, _exc)
+                            _saved_tip = "；草稿已留档（控制台可点「查看拒收草稿」）" if _rej_saved else ""
                             emit({"type": "error", "chapter": chapter,
-                                  "msg": f"落库闸门未通过（已禁用整章重写，本章不保存、已回滚）；已停止在第{chapter}章，不跳过、不导出残本：{_rej[:140]}"})
+                                  "msg": f"落库闸门未通过（已禁用整章重写，本章未落库、已回滚）{_saved_tip}；已停止在第{chapter}章，不跳过、不导出残本：{_rej[:140]}",
+                                  "draft_path": _rej_saved.get("path", "") if _rej_saved else ""})
                             state["is_committed"] = True
                             abort_book = True
                             consecutive_failures += 1
@@ -1840,7 +1918,28 @@ def run_engine(project_name: str, total_chapters: int, on_event=None, stop_event
                                          f"事实{_tc.get('facts',0)} 伏笔{_tc.get('hooks_new',0)}（丢弃无原文证据 {_tc.get('dropped',0)} 项）"})
                         except Exception as _exc_ts:
                             _diag.swallow(__name__, _exc_ts)
+                        _was_existing_chapter = False
+                        try:
+                            _was_existing_chapter = bool(conn.execute(
+                                "SELECT 1 FROM chapters WHERE chapter=?", (chapter,)).fetchone())
+                        except Exception as _exc_we:
+                            _diag.swallow(__name__, _exc_we)
                         crud.save_chapter(conn, chapter, title, state["draft"], summary=_chapter_summary, commit_json=_json.dumps(data, ensure_ascii=False), review_score=review_score)
+                        if _was_existing_chapter:
+                            # 重写旧章：先清掉同一章在旧表里的派生记录，避免新旧两套事件/伏笔/状态并存
+                            try:
+                                conn.execute("DELETE FROM events WHERE chapter=?", (chapter,))
+                                conn.execute("DELETE FROM state_changes WHERE chapter=?", (chapter,))
+                                conn.execute("DELETE FROM protagonist_views WHERE chapter=?", (chapter,))
+                                conn.execute(
+                                    "UPDATE foreshadow_contracts SET status='active', resolve_chapter=NULL, resolve_summary=NULL "
+                                    "WHERE resolve_chapter=?", (chapter,))
+                                conn.execute("DELETE FROM foreshadow_contracts WHERE plant_chapter=?", (chapter,))
+                                conn.commit()
+                                emit({"type": "step", "chapter": chapter,
+                                      "msg": "已清理本章旧版事件/伏笔/状态记录，准备写入重写后的新版本"})
+                            except Exception as _exc_cl:
+                                _diag.swallow(__name__, _exc_cl)
                         emit({"type": "step", "chapter": chapter, "msg": "保存完成！"})
                         # 自动备份放到事务提交之后做（备份一份含未提交事务的库没有意义）
 
@@ -1978,6 +2077,28 @@ def run_engine(project_name: str, total_chapters: int, on_event=None, stop_event
                     except Exception as _exc_tsc:
                         emit({"type": "warning", "chapter": chapter,
                               "msg": f"truth.json 原子替换失败（pending 保留，可从故事圣经/正文重建）: {str(_exc_tsc)[:60]}"})
+
+                    # 重写章落库成功：清掉工作稿；若后面已有旧版章节，提示下游可能过期
+                    try:
+                        _drafts.clear_working(proj_dir, chapter)
+                    except Exception as _exc_wc2:
+                        _diag.swallow(__name__, _exc_wc2)
+                    if locals().get("_was_existing_chapter"):
+                        try:
+                            _later_n = int(conn.execute(
+                                "SELECT COUNT(*) FROM chapters WHERE chapter > ?", (chapter,)).fetchone()[0] or 0)
+                            _drafts.add_rewrite_mark(proj_dir, chapter, _later_n)
+                            if _later_n > 0:
+                                _rw_msg = (f"第{chapter}章已重写；后面已有 {_later_n} 章仍基于旧版本，"
+                                           "建议抽检或重写受影响的后续章节")
+                                emit({"type": "warning", "chapter": chapter, "msg": _rw_msg})
+                                try:
+                                    from engine import incidents as _inc_rw
+                                    _inc_rw.log(proj_dir, "REWRITE_DOWNSTREAM", _rw_msg, "warn", chapter)
+                                except Exception as _exc_rw:
+                                    _diag.swallow(__name__, _exc_rw)
+                        except Exception as _exc_mk:
+                            _diag.swallow(__name__, _exc_mk)
 
                     # ===== 以下全部在提交之后：文件/truth JSON/备份，失败不影响库 =====
                     # 1) 正文 md

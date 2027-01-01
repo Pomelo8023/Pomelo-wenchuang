@@ -449,7 +449,9 @@
         <select id="rewriteChapterSelect" data-placeholder="选择从哪一章开始重写" style="flex:1;min-width:200px;padding:10px;background:var(--bg);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:14px">
           <option value=""></option>
         </select>
+        <input id="rewriteNote" placeholder="重写要求（可选，如：冲突再强一点）" maxlength="120" style="flex:1;min-width:180px;min-height:44px;padding:10px 12px;background:var(--bg);border:1px solid var(--border-strong);border-radius:8px;color:var(--text);font-size:14px;box-sizing:border-box">
         <button class="btn btn-ghost" onclick="rewriteSelectedChapter()">重写</button>
+        <button class="btn btn-ghost" onclick="viewRejectedDraft()">查看拒收草稿</button>
       </div>
     </div>
 
@@ -1097,7 +1099,7 @@
   </div>
 </div>
 
-<script src="/app.js?v=343"></script>
+<script src="/app.js?v=344"></script>
 <!-- 手机底部4TAB -->
 <div class="bottom-nav">
   <div class="bottom-nav-item active" data-page="chat" onclick="showPage('chat',event)">

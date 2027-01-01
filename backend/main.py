@@ -317,7 +317,8 @@ def _set_progress_quiet(project: str, **fields):
 
 
 def spawn_engine_job(project: str, total_chapters: int, start_chapter: int = 1,
-                     end_chapter: int = 0, on_event=None, skip_existing: bool = False) -> dict:
+                     end_chapter: int = 0, on_event=None, skip_existing: bool = False,
+                     force_replan: bool = False, rewrite_note: str = "") -> dict:
     """起一个生成线程，并在线程结束时自动销号。
 
     以前只登记不注销：跑完的项目会永远留在 running_jobs 里，/api/health 一直报"在跑"，
@@ -340,7 +341,8 @@ def spawn_engine_job(project: str, total_chapters: int, start_chapter: int = 1,
     def _target():
         try:
             engine_module.run_engine(project, total_chapters, _push, stop_event,
-                                     start_chapter, end_chapter, skip_existing=skip_existing)
+                                     start_chapter, end_chapter, skip_existing=skip_existing,
+                                     force_replan=force_replan, rewrite_note=rewrite_note)
         except BaseException as e:  # 线程里抛什么都别静默带走
             msg = f"{type(e).__name__}: {str(e)[:150]}"
             log.exception(f"生成线程异常退出：{project}")
@@ -596,6 +598,8 @@ class GenerateRequest(BaseModel):
     words_per: int = 2000
     end_chapter: int = 0    # >0 时只写这一章（单章重写），不往后顺延
     force: bool = False     # 明确要覆盖已有章节时才允许
+    force_replan: bool = False   # 重写模式：强制重新规划本章任务单，不复用旧任务单
+    rewrite_note: str = ""       # 用户对重写的具体要求（可选）
 
 
 class StopRequest(BaseModel):
@@ -1098,16 +1102,20 @@ async def start_generate(req: GenerateRequest):
     def on_event(event):
         push_event(pname, event)
 
-    # 检查是否已有项目在生成中，自动停止它
-    for existing_name, job in list(running_jobs.items()):
+    # 同一时间只跑一本书：另一本正在生成时明确拒绝，不再静默停掉用户没让停的任务
+    for other_name, job in list(running_jobs.items()):
+        if other_name == pname:
+            continue
         _t = job.get("thread")
         if _t is not None and _t.is_alive():
-            job["stop_event"].set()
-            # 给旧线程一点时间收尾，但不阻塞整个服务
-            await asyncio.sleep(0.3)
-    
+            raise HTTPException(
+                status_code=409,
+                detail=f"《{other_name}》正在生成中，同一时间只运行一本书；请等它完成或先点暂停后再开始《{pname}》。",
+            )
+
     spawn_engine_job(pname, req.total_chapters, start_chapter, req.end_chapter,
-                     on_event=on_event, skip_existing=auto_resume)
+                     on_event=on_event, skip_existing=auto_resume,
+                     force_replan=req.force_replan, rewrite_note=req.rewrite_note)
     return {"status": "started", "start_chapter": start_chapter,
             "auto_resume": auto_resume, "written_chapters": len(_have_chs) if auto_resume else None}
 
@@ -1207,6 +1215,19 @@ async def stream(name: str, request: Request):
 
 
 # ===== 大纲生成 =====
+
+
+# ===== 拒收草稿留档 =====
+@app.get("/api/projects/{name}/drafts/rejected/latest")
+async def latest_rejected_draft(name: str):
+    pname = safe_project_name(name)
+    if not (PROJECTS_DIR / pname).exists():
+        raise HTTPException(404, "项目不存在")
+    from engine import draft_store
+    data = draft_store.latest_rejected(get_project_dir(pname))
+    if not data:
+        raise HTTPException(404, "暂无被落库闸门拒收的草稿")
+    return data
 
 
 # ===== 进度 =====
