@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="theme-color" content="#1a1a2e">
+<meta name="theme-color" content="#0f1410">
 <title>章节浏览</title>
 <style>
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -24,14 +24,15 @@ body.dark a { color: #7c9eff; }
 .toggle { padding: 8px 16px; border-radius: 8px; border: none; font-size: 14px; cursor: pointer; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
 body.dark .toggle { background: #16213e; color: #ccc; }
 </style>
+<link rel="stylesheet" href="/ui-fix.css?v=1">
 </head>
-<body>
+<body class="read-page">
 <div class="topbar">
   <a href="/">← 返回</a>
   <div style="display:flex;gap:8px">
     <button class="toggle" onclick="exportAll()">导出整本</button>
     <button class="toggle" onclick="exportCurrent()">导出本章</button>
-    <button class="toggle" onclick="toggleDark()"><svg style="width:14px;height:14px;vertical-align:middle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg> 夜间</button>
+    <button class="toggle" id="darkToggle" onclick="toggleDark()"><svg style="width:14px;height:14px;vertical-align:middle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg> 夜间</button>
   </div>
 </div>
 <h1 id="title">章节浏览</h1>
@@ -56,9 +57,9 @@ document.getElementById('title').textContent = name;
 const ICON_MOON = '<svg style="width:14px;height:14px;vertical-align:middle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/></svg>';
 const ICON_SUN = '<svg style="width:14px;height:14px;vertical-align:middle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>';
 function setToggleLabel(dark) {
-  document.querySelector('.toggle').innerHTML = (dark ? ICON_SUN + ' 日间' : ICON_MOON + ' 夜间');
+  document.getElementById('darkToggle').innerHTML = (dark ? ICON_SUN + ' 日间' : ICON_MOON + ' 夜间');
 }
-if (localStorage.getItem('dark') === '1') {
+if (localStorage.getItem('dark') !== '0') {
   document.body.classList.add('dark');
   setToggleLabel(true);
 }
@@ -74,11 +75,11 @@ async function loadList() {
   const data = await r.json();
   const chs = data.chapters || data;
   const el = document.getElementById('list');
-  if (!chs.length) { el.innerHTML = '<p style="color:#999">还没有章节</p>'; return; }
+  if (!chs.length) { el.innerHTML = '<p style="color:var(--text-faint)">还没有章节</p>'; return; }
   el.innerHTML = chs.map(c => `
     <div class="ch-item" onclick="loadCh(${Number(c.num || c.chapter) || 0})">
       第${Number(c.num || c.chapter) || 0}章 ${escHtml(c.title || '')}
-      <span style="float:right;color:#999;font-size:12px">${Number(c.word_count) || 0}字</span>
+      <span style="float:right;color:var(--text-faint);font-size:12px">${Number(c.word_count) || 0}字</span>
     </div>
   `).join('');
   const last = localStorage.getItem('last_ch_' + name);
@@ -111,5 +112,13 @@ function exportCurrent() {
   window.location.href = '/api/projects/' + encodeURIComponent(name) + '/export/' + ch;
 }
 </script>
+
+<!-- 子页面底部导航（v1.8） -->
+<div class="bottom-nav">
+  <a class="bottom-nav-item" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span>AI对话</span></a>
+  <a class="bottom-nav-item" href="/?page=projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><circle cx="11" cy="11" r="2"/></svg><span>写作</span></a>
+  <a class="bottom-nav-item active" href="/?page=read"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg><span>书架</span></a>
+  <a class="bottom-nav-item" href="/?page=settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg><span>工具</span></a>
+</div>
 </body>
 </html>

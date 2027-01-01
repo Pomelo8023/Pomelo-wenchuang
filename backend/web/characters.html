@@ -19,10 +19,11 @@ h1 { font-size: 18px; margin: 12px 0; }
 .char-detail { font-size: 13px; color: #666; margin-top: 6px; line-height: 1.6; }
 a { color: #2563eb; text-decoration: none; }
 </style>
+<link rel="stylesheet" href="/ui-fix.css?v=1">
 </head>
 <body>
 <h1>人物关系</h1>
-<a href="/overview?name=" id="back">← 返回</a>
+<a href="/overview.html?name=" id="back">← 返回</a>
 
 <div class="card">
   <h3 style="margin-bottom:8px">人物列表</h3>
@@ -55,20 +56,28 @@ async function load() {
         </div>
       </div>
     `).join('')
-    : '<p style="color:#999;font-size:14px">还没有人物，开始写第一章后自动提取</p>';
+    : '<p style="color:var(--text-faint);font-size:14px">还没有人物，开始写第一章后自动提取</p>';
 
   const rels = await (await fetch('/api/projects/' + encodeURIComponent(name) + '/relationships')).json();
   document.getElementById('relList').innerHTML = rels.length
     ? rels.map(r => `
       <div style="padding:6px 0">
         ${escHtml(r.entity1_name)} ↔ ${escHtml(r.entity2_name)}
-        <span style="color:#999">${escHtml(r.relation_type)}（${r.strength > 0 ? '+' : ''}${Number(r.strength) || 0}）</span>
+        <span style="color:var(--text-faint)">${escHtml(r.relation_type)}（${r.strength > 0 ? '+' : ''}${Number(r.strength) || 0}）</span>
       </div>
     `).join('')
-    : '<p style="color:#999">暂无关系数据</p>';
+    : '<p style="color:var(--text-faint)">暂无关系数据</p>';
 }
 
 load();
 </script>
+
+<!-- 子页面底部导航（v1.8） -->
+<div class="bottom-nav">
+  <a class="bottom-nav-item" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span>AI对话</span></a>
+  <a class="bottom-nav-item active" href="/?page=projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><circle cx="11" cy="11" r="2"/></svg><span>写作</span></a>
+  <a class="bottom-nav-item" href="/?page=read"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg><span>书架</span></a>
+  <a class="bottom-nav-item" href="/?page=settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg><span>工具</span></a>
+</div>
 </body>
 </html>

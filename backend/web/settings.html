@@ -18,6 +18,7 @@ button { width: 100%; padding: 12px; border-radius: 8px; border: none; font-size
 a { color: #2563eb; text-decoration: none; font-size: 14px; }
 .tip { font-size: 12px; color: #999; margin-top: 4px; }
 </style>
+<link rel="stylesheet" href="/ui-fix.css?v=1">
 </head>
 <body>
 <h1>项目设定</h1>
@@ -186,13 +187,13 @@ function renderToggles() {
   box.innerHTML = '';
   for (const t of TOGGLE_DEFS) {
     const row = document.createElement('div');
-    row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid #f0f0f0';
+    row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border)';
     if (t.type === 'bool') {
-      row.innerHTML = `<div><div style="font-weight:600">${t.label}</div><div style="font-size:12px;color:#999">${t.desc}</div></div>
+      row.innerHTML = `<div><div style="font-weight:600">${t.label}</div><div style="font-size:12px;color:var(--text-faint)">${t.desc}</div></div>
         <label style="margin:0"><input type="checkbox" ${toggles[t.key] ? 'checked' : ''} data-key="${t.key}" style="width:auto"></label>`;
       row.querySelector('input').onchange = (e) => setToggle(t.key, e.target.checked);
     } else {
-      row.innerHTML = `<div><div style="font-weight:600">${t.label}</div><div style="font-size:12px;color:#999">${t.desc}</div></div>
+      row.innerHTML = `<div><div style="font-weight:600">${t.label}</div><div style="font-size:12px;color:var(--text-faint)">${t.desc}</div></div>
         <input type="number" value="${toggles[t.key]}" data-key="${t.key}" style="width:80px;padding:6px">`;
       row.querySelector('input').onchange = (e) => setToggle(t.key, parseInt(e.target.value) || 0);
     }
@@ -214,5 +215,13 @@ async function setToggle(key, value) {
 load();
 loadToggles();
 </script>
+
+<!-- 子页面底部导航（v1.8） -->
+<div class="bottom-nav">
+  <a class="bottom-nav-item" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span>AI对话</span></a>
+  <a class="bottom-nav-item" href="/?page=projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><circle cx="11" cy="11" r="2"/></svg><span>写作</span></a>
+  <a class="bottom-nav-item" href="/?page=read"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg><span>书架</span></a>
+  <a class="bottom-nav-item active" href="/?page=settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg><span>工具</span></a>
+</div>
 </body>
 </html>

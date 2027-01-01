@@ -27,18 +27,19 @@ a { color: #2563eb; text-decoration: none; }
 button { padding: 12px; border-radius: 8px; border: none; font-size: 15px; cursor: pointer; width: 100%; margin-top: 8px; }
 .btn-primary { background: #2563eb; color: #fff; }
 </style>
+<link rel="stylesheet" href="/ui-fix.css?v=1">
 </head>
 <body>
 <h1 id="title">总览</h1>
 <a href="/">← 返回</a>
 
 <div class="nav">
-  <a href="/overview?name=" id="navOverview">总览</a>
-  <a href="/characters?name=" id="navChars">人物</a>
-  <a href="/foreshadows?name=" id="navFs">伏笔</a>
-  <a href="/read?name=" id="navRead">阅读</a>
-  <a href="/console?name=" id="navConsole">控制台</a>
-  <a href="/settings?name=" id="navSettings">设定</a>
+  <a href="/overview.html?name=" id="navOverview">总览</a>
+  <a href="/characters.html?name=" id="navChars">人物</a>
+  <a href="/foreshadows.html?name=" id="navFs">伏笔</a>
+  <a href="/read.html?name=" id="navRead">阅读</a>
+  <a href="/console.html?name=" id="navConsole">控制台</a>
+  <a href="/settings.html?name=" id="navSettings">设定</a>
 </div>
 
 <div class="card">
@@ -48,7 +49,7 @@ button { padding: 12px; border-radius: 8px; border: none; font-size: 15px; curso
     <div class="stat"><div class="label">状态</div><div class="value" id="status">-</div></div>
   </div>
   <div class="progress"><div class="progress-bar" id="bar" style="width:0%"></div></div>
-  <div style="text-align:center;font-size:12px;color:#999" id="pct">0%</div>
+  <div style="text-align:center;font-size:12px;color:var(--text-faint)" id="pct">0%</div>
   <button class="btn-primary" onclick="startGen()">开始/继续生成</button>
 </div>
 
@@ -59,7 +60,7 @@ button { padding: 12px; border-radius: 8px; border: none; font-size: 15px; curso
 
 <div class="card">
   <h3 style="margin-bottom:8px">最近日志</h3>
-  <div id="logList" style="font-size:12px;color:#666;max-height:150px;overflow-y:auto">加载中...</div>
+  <div id="logList" style="font-size:12px;color:var(--text-dim);max-height:150px;overflow-y:auto">加载中...</div>
 </div>
 
 <script src="/esc.js"></script>
@@ -95,7 +96,7 @@ async function loadAll() {
         <span class="tag active">第${escHtml(f.plant_chapter)}章</span>
         ${escHtml(f.plant_summary)}
       </div>
-    `).join('') || '<p style="color:#999;font-size:13px">暂无伏笔</p>'}
+    `).join('') || '<p style="color:var(--text-faint);font-size:13px">暂无伏笔</p>'}
   `;
 
   // 日志
@@ -112,11 +113,19 @@ async function startGen() {
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({project_name: name, total_chapters: total})
   });
-  location.href = '/console?name=' + encodeURIComponent(name);
+  location.href = '/console.html?name=' + encodeURIComponent(name);
 }
 
 loadAll();
 setInterval(loadAll, 5000);
 </script>
+
+<!-- 子页面底部导航（v1.8） -->
+<div class="bottom-nav">
+  <a class="bottom-nav-item" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span>AI对话</span></a>
+  <a class="bottom-nav-item active" href="/?page=projects"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><circle cx="11" cy="11" r="2"/></svg><span>写作</span></a>
+  <a class="bottom-nav-item" href="/?page=read"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg><span>书架</span></a>
+  <a class="bottom-nav-item" href="/?page=settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg><span>工具</span></a>
+</div>
 </body>
 </html>

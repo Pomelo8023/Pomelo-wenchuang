@@ -29,11 +29,11 @@
   --bg: #0f1410;
   --card: rgba(30, 42, 32, 0.55);
   --card-solid: #1e2a20;
-  --border: rgba(138, 174, 60, 0.15);
-  --border-strong: rgba(138, 174, 60, 0.3);
+  --border: rgba(138, 174, 60, 0.28);
+  --border-strong: rgba(138, 174, 60, 0.65);
   --text: #e8f0e8;
   --text-dim: #8a9a8a;
-  --text-faint: #5a6a5a;
+  --text-faint: #829282;
   --accent: #8aae3c;
   --accent-light: #b5d96a;
   --accent-glow: rgba(138, 174, 60, 0.25);
@@ -1551,4 +1551,33 @@ input:focus, textarea:focus, select:focus {
   }
   body:not(.reader-full) .page { padding-bottom: 24px; }
   .reader-left .rbtn-back { font-size: 19px; line-height: 1; padding: 8px 11px; min-height: 40px; }
+}
+
+
+/* =========================================================
+   v1.8 原版保真修复：只修可用性，不改原版配色与构图
+   ========================================================= */
+/* 控件/输入边界达到非文字 3:1 */
+input, textarea, select, .custom-select-trigger, .btn-ghost { border-color: var(--border-strong); }
+.hero-chip { min-height: 44px; border-color: rgba(190, 240, 120, 0.5); }
+.chat-input-wrap { background: rgba(190, 240, 120, 0.3); }
+#chatInput { min-height: 44px; }
+.menu-btn { width: 44px; height: 44px; min-width: 44px; min-height: 44px; padding: 10px; margin-left: -6px; align-items: center; justify-content: center; }
+input[type="number"] { min-height: 44px; }
+
+@media (max-width: 768px) {
+  /* 首屏在品牌栏与输入栏之间垂直居中，消除底部 236px 空白与 9px 溢出 */
+  #page-chat { padding-bottom: 0 !important; }
+  .chat-empty {
+    min-height: 100%;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: 8px 0 12px;
+  }
+  .hero-kicker { align-self: center; }
+  .hero-title, .hero-sub { width: 100%; }
+  .hero-chip { min-height: 44px !important; padding: 11px 14px; }
+  input:not([type="checkbox"]):not([type="radio"]), textarea, select { min-height: 44px; }
+  button, .btn { min-height: 44px; }
+  .toggle, .af-btn, .rs-btn { min-height: 44px !important; }
+  .mobile-brand { height: 56px; min-height: 56px; padding: 0 14px; align-items: center; }
 }
