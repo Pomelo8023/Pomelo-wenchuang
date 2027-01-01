@@ -20,10 +20,10 @@
   }
 })();
 </script>
-<meta name="theme-color" content="#0b0d0c">
+<meta name="theme-color" content="#0f0f1a">
 <title>Pomelo文创</title>
 <link rel="icon" href="/favicon.ico">
-<link rel="stylesheet" href="/style.css?v=123">
+<link rel="stylesheet" href="/style.css?v=113">
 </head>
 <body>
 
@@ -32,7 +32,7 @@
 
   <div class="nav-scroll">
     <div class="nav-group-label">创作</div>
-    <div class="nav-item desktop-only active" data-page="chat" onclick="showPage('chat', event)"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span>AI 对话</div>
+    <div class="nav-item desktop-only" data-page="chat" onclick="showPage('chat', event)"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span>AI 对话</div>
     <div class="nav-item desktop-only" data-page="projects" onclick="showPage('projects', event)"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg></span>我的项目</div>
     <div class="nav-item" data-page="console" onclick="showPage('console', event)"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg></span>写作控制台</div>
     <div class="nav-item" data-page="optimize" onclick="showPage('optimize', event)"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg></span>优化控制台</div>
@@ -94,7 +94,7 @@
             <button class="hero-chip" onclick="fillChat('给这本书加一个反转伏笔，让第3章埋下的线索在第8章回收')"><span class="chip-ico">✧</span><span>埋一个反转伏笔</span></button>
             <button class="hero-chip" onclick="fillChat('帮我梳理一下主角的人物小传和成长弧线')"><span class="chip-ico">✺</span><span>梳理主角人物小传</span></button>
           </div>
-          <div class="hero-hint">点击上方灵感直接填入，或在下方输入你的想法</div>
+          <div class="hero-hint"><span class="hero-key">Enter</span> 发送想法，或点击上方灵感直接填入</div>
         </div>
       </div>
       <div class="chat-dock" style="position:fixed;bottom:70px;left:0;right:0;padding:12px;z-index:150">
@@ -239,11 +239,11 @@
       </div>
       <div class="card">
         <div class="card-title">情绪曲线（H = 高潮章）</div>
-        <canvas id="emotionChart" width="800" height="200" style="width:100%;background:#0b0e0d;border-radius:8px"></canvas>
+        <canvas id="emotionChart" width="800" height="200" style="width:100%;background:#0a0a14;border-radius:8px"></canvas>
       </div>
       <div class="card">
         <div class="card-title">字数趋势</div>
-        <canvas id="wordChart" width="800" height="150" style="width:100%;background:#0b0e0d;border-radius:8px"></canvas>
+        <canvas id="wordChart" width="800" height="150" style="width:100%;background:#0a0a14;border-radius:8px"></canvas>
       </div>
       <div class="card">
         <div class="card-title">人物</div>
@@ -265,17 +265,17 @@
         <div class="card-title">剧情时间线</div>
         <div style="margin-bottom:8px;font-size:11px;color:#888">
           <span style="color:#ff6b6b">●</span> 战斗 &nbsp;&nbsp;
-          <span style="color:#c9a86a">●</span> 发现 &nbsp;&nbsp;
-          <span style="color:#52b85e">●</span> 普通（主线） &nbsp;&nbsp;
-          <span style="color:#7e9fae">●</span> 伏笔
+          <span style="color:#ffd93d">●</span> 发现 &nbsp;&nbsp;
+          <span style="color:#b5d96a">●</span> 普通（主线） &nbsp;&nbsp;
+          <span style="color:#4a9eff">●</span> 伏笔
         </div>
         <div style="overflow-x:auto;position:relative;border-radius:8px">
-          <canvas id="timelineCanvas" width="5000" height="300" style="background:#0b0e0d;cursor:pointer;touch-action:none"></canvas>
+          <canvas id="timelineCanvas" width="5000" height="300" style="background:#0a0a14;cursor:pointer;touch-action:none"></canvas>
           <button onclick="toggleTimelineFullscreen()" style="position:absolute;top:6px;right:6px;width:28px;height:28px;border-radius:50%;background:transparent;border:none;padding:0;display:flex;align-items:center;justify-content:center;cursor:pointer;z-index:10;aspect-ratio:1">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/><path d="M11 8v6"/><path d="M8 11h6"/></svg>
           </button>
         </div>
-        <div id="timelineDetail" style="margin-top:16px;padding:12px;background:#10181a;border-radius:8px;min-height:100px;color:var(--text-dim);font-size:13px;line-height:1.6">
+        <div id="timelineDetail" style="margin-top:16px;padding:12px;background:#0f1a0f;border-radius:8px;min-height:100px;color:var(--text-dim);font-size:13px;line-height:1.6">
           点击时间线上的小圆球查看详情
         </div>
       </div>
@@ -289,7 +289,7 @@
           主角和其他角色的感情发展关系图
         </div>
         <div style="position:relative">
-          <canvas id="romanceCanvas" width="600" height="400" style="background:#0b0e0d;border-radius:8px;width:100%;touch-action:none;"></canvas>
+          <canvas id="romanceCanvas" width="600" height="400" style="background:#0a0a14;border-radius:8px;width:100%;touch-action:none;"></canvas>
           <button onclick="toggleRomanceFullscreen()" style="position:absolute;top:6px;right:6px;width:28px;height:28px;border-radius:50%;background:transparent;border:none;padding:0;display:flex;align-items:center;justify-content:center;cursor:pointer;z-index:10;aspect-ratio:1">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/><path d="M11 8v6"/><path d="M8 11h6"/></svg>
           </button>
@@ -319,7 +319,7 @@
           主角在每一章的所见、所闻、所思、所想
         </div>
         <div style="position:relative">
-          <canvas id="protagonistCanvas" width="800" height="300" style="background:#0b0e0d;border-radius:8px;width:100%;touch-action:none;"></canvas>
+          <canvas id="protagonistCanvas" width="800" height="300" style="background:#0a0a14;border-radius:8px;width:100%;touch-action:none;"></canvas>
         </div>
         <div id="protagonistDetailCard" style="margin-top:12px;padding:12px;background:var(--bg);border-radius:8px;display:none">
           <div id="protagonistDetailContent"></div>
@@ -338,7 +338,7 @@
       <div class="card">
         <div class="card-title">全书大纲可视化</div>
         <div style="position:relative">
-          <canvas id="outlineCanvas" width="800" height="500" style="background:#0b0e0d;border-radius:8px;width:100%;touch-action:none;"></canvas>
+          <canvas id="outlineCanvas" width="800" height="500" style="background:#0a0a14;border-radius:8px;width:100%;touch-action:none;"></canvas>
           <button onclick="toggleOutlineFullscreen()" style="position:absolute;top:6px;right:6px;width:28px;height:28px;border-radius:50%;background:transparent;border:none;padding:0;display:flex;align-items:center;justify-content:center;cursor:pointer;z-index:10;aspect-ratio:1">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/><path d="M11 8v6"/><path d="M8 11h6"/></svg>
           </button>
@@ -370,7 +370,7 @@
           <button class="btn btn-ghost" onclick="loadWorldview()">刷新</button>
         </div>
         <div id="worldMapContainer" style="margin-bottom:20px;display:none;position:relative">
-          <canvas id="worldMapCanvas" width="1600" height="800" style="width:100%;background:#0b0e0d;border-radius:12px;touch-action:none"></canvas>
+          <canvas id="worldMapCanvas" width="1600" height="800" style="width:100%;background:#0a0a14;border-radius:12px;touch-action:none"></canvas>
           <button onclick="toggleMapFullscreen()" style="position:absolute;top:6px;right:6px;width:28px;height:28px;border-radius:50%;background:transparent;border:none;padding:0;display:flex;align-items:center;justify-content:center;cursor:pointer;z-index:10;aspect-ratio:1">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/><path d="M11 8v6"/><path d="M8 11h6"/></svg>
           </button>
@@ -385,7 +385,7 @@
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
             </button>
           </div>
-          <canvas id="mapFullscreenCanvas" width="1600" height="900" style="width:100%;aspect-ratio:16/9;background:#0b0e0d;touch-action:none;align-self:center"></canvas>
+          <canvas id="mapFullscreenCanvas" width="1600" height="900" style="width:100%;aspect-ratio:16/9;background:#0a0a14;touch-action:none;align-self:center"></canvas>
         </div>
         <div id="worldviewContent" style="font-size:13px;line-height:1.6">加载中...</div>
       </div>
@@ -395,7 +395,7 @@
           境界等级一览
         </div>
         <div style="position:relative">
-          <canvas id="powerSystemCanvas" width="800" height="400" style="background:#0b0e0d;border-radius:8px;width:100%;touch-action:none;"></canvas>
+          <canvas id="powerSystemCanvas" width="800" height="400" style="background:#0a0a14;border-radius:8px;width:100%;touch-action:none;"></canvas>
           <button onclick="togglePowerSystemFullscreen()" style="position:absolute;top:6px;right:6px;width:28px;height:28px;border-radius:50%;background:transparent;border:none;padding:0;display:flex;align-items:center;justify-content:center;cursor:pointer;z-index:10;aspect-ratio:1">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/><path d="M11 8v6"/><path d="M8 11h6"/></svg>
           </button>
@@ -434,7 +434,7 @@
           每章的情绪起伏，帮你把控节奏
         </div>
         <div style="position:relative">
-          <canvas id="emotionChartCanvas" width="800" height="300" style="background:#0b0e0d;border-radius:8px;width:100%;touch-action:none;"></canvas>
+          <canvas id="emotionChartCanvas" width="800" height="300" style="background:#0a0a14;border-radius:8px;width:100%;touch-action:none;"></canvas>
           <button onclick="toggleEmotionChartFullscreen()" style="position:absolute;top:6px;right:6px;width:28px;height:28px;border-radius:50%;background:transparent;border:none;padding:0;display:flex;align-items:center;justify-content:center;cursor:pointer;z-index:10;aspect-ratio:1">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/><path d="M11 8v6"/><path d="M8 11h6"/></svg>
           </button>
@@ -560,7 +560,7 @@
       <div class="card">
         <div class="card-title">人物关系图谱</div>
         <div style="position:relative">
-          <canvas id="charRelationCanvas" width="800" height="500" style="background:#0b0e0d;border-radius:8px;width:100%;touch-action:none;"></canvas>
+          <canvas id="charRelationCanvas" width="800" height="500" style="background:#0a0a14;border-radius:8px;width:100%;touch-action:none;"></canvas>
           <div id="charDetailCard" style="margin-top:12px;padding:12px;background:var(--bg);border-radius:8px;display:none">
             <div id="charDetailContent"></div>
           </div>
@@ -631,7 +631,7 @@
           <div class="card-title">遇到问题？</div>
           <div style="color:var(--text-dim);font-size:12px;margin-bottom:12px">页面白屏/加载不出来？</div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
-            <button id="restartBackendBtn" class="btn btn-ghost" onclick="restartBackend()">重启后端</button>
+            <button id="restartBackendBtn" class="btn btn-primary" onclick="restartBackend()">重启后端</button>
             <button class="btn btn-ghost" onclick="location.reload()">刷新页面</button>
           </div>
         </div>
@@ -733,7 +733,7 @@
         <div class="card-title">手机访问</div>
         <div style="color:var(--text-dim);font-size:12px;margin-bottom:16px;text-align:center">用手机扫码，手机也能访问这个软件</div>
         <div style="display:flex;flex-direction:column;align-items:center;gap:16px">
-          <div style="padding:12px;background:var(--accent);border-radius:16px;box-shadow:0 4px 20px rgba(82,184,94,0.22)">
+          <div style="padding:12px;background:var(--accent);border-radius:16px;box-shadow:0 4px 20px rgba(139,195,74,0.3)">
             <img id="qrImg" src="" alt="二维码" style="width:160px;height:160px;border-radius:8px;background:#fff;display:block">
           </div>
           <div style="font-size:13px;color:var(--text-dim);line-height:1.8;text-align:center">
@@ -1097,36 +1097,36 @@
   </div>
 </div>
 
-<script src="/app.js?v=345"></script>
+<script src="/app.js?v=342"></script>
 <!-- 手机底部4TAB -->
 <div class="bottom-nav">
-  <div class="bottom-nav-item active" data-page="chat" onclick="showPage('chat',event)">
-    <span class="bottom-nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span>
+  <div class="bottom-nav-item" data-page="chat" onclick="showPage('chat',event)">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
     AI对话
   </div>
   <div class="bottom-nav-item" data-page="projects" onclick="showPage('projects',event)">
-    <span class="bottom-nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><circle cx="11" cy="11" r="2"/></svg></span>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><circle cx="11" cy="11" r="2"/></svg>
     写作
   </div>
   <div class="bottom-nav-item" data-page="read" onclick="showPage('read',event)">
-    <span class="bottom-nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg></span>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
     书架
   </div>
   <div class="bottom-nav-item" data-page="settings" onclick="showPage('settings',event)">
-    <span class="bottom-nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></span>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
     工具
   </div>
 </div>
 
-<!-- 兼容旧调用的弹窗容器（样式与统一对话框一致） -->
-<div id="modalOverlay" style="display:none;position:fixed;inset:0;background:rgba(4,8,9,0.68);backdrop-filter:blur(3px);z-index:9999;align-items:center;justify-content:center;padding:22px">
-  <div style="background:#191d1b;border:1px solid rgba(220,226,222,0.13);border-radius:20px;padding:22px;width:100%;max-width:400px;box-sizing:border-box;box-shadow:0 24px 64px rgba(0,0,0,0.55)">
-    <div id="modalTitle" style="font-size:16px;font-weight:600;margin-bottom:10px;color:var(--text)"></div>
-    <div id="modalBody" style="font-size:14px;color:var(--text-dim);margin-bottom:16px;line-height:1.8"></div>
-    <input id="modalInput" type="text" style="display:none;width:100%;padding:11px 12px;margin-bottom:16px;background:#0c0f0e;border:1px solid var(--border);border-radius:10px;color:var(--text);font-size:14px;box-sizing:border-box">
+<!-- 自定义弹窗 -->
+<div id="modalOverlay" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.6);z-index:9999;align-items:center;justify-content:center">
+  <div style="background:#1a1a2e;border:1px solid var(--border);border-radius:16px;padding:24px;width:90vw;max-width:400px;box-sizing:border-box;box-shadow:0 8px 32px rgba(0,0,0,0.4)">
+    <div id="modalTitle" style="font-size:16px;font-weight:600;margin-bottom:12px"></div>
+    <div id="modalBody" style="font-size:13px;color:var(--text-dim);margin-bottom:16px;line-height:1.6"></div>
+    <input id="modalInput" type="text" style="display:none;width:100%;padding:8px 12px;margin-bottom:16px;background:rgba(0,0,0,0.2);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:13px;box-sizing:border-box">
     <div style="display:flex;gap:10px;justify-content:flex-end">
-      <button id="modalCancel" onclick="modalCancel()" style="padding:10px 18px;background:transparent;border:1px solid var(--border);border-radius:10px;color:var(--text);cursor:pointer;font-size:14px">取消</button>
-      <button id="modalOk" onclick="modalOk()" style="padding:10px 18px;background:var(--accent);border:1px solid var(--accent);border-radius:10px;color:#05120e;cursor:pointer;font-size:14px;font-weight:600">确定</button>
+      <button id="modalCancel" onclick="modalCancel()" style="padding:8px 16px;background:transparent;border:1px solid var(--border);border-radius:8px;color:var(--text-dim);cursor:pointer;font-size:13px">取消</button>
+      <button id="modalOk" onclick="modalOk()" style="padding:8px 16px;background:var(--accent);border:none;border-radius:8px;color:#0b1008;cursor:pointer;font-size:13px">确定</button>
     </div>
   </div>
 </div>

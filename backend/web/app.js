@@ -95,15 +95,13 @@ function modalCancel() {
   if (_modalResolve) { _modalResolve(false); _modalResolve = null; }
 }
 function myAlert(msg, title = '提示') {
-  // 统一走新对话框，避免旧弹窗与新弹窗两套样式并存
-  return _uiDialog({ title, message: msg, okText: '知道了', cancelable: false });
+  return _openModal({ title, body: msg, cancelText: '' });
 }
 function myConfirm(msg, title = '确认') {
-  return _uiDialog({ title, message: msg, okText: '确定', cancelText: '取消' }).then(r => r.ok);
+  return _openModal({ title, body: msg });
 }
 function myPrompt(msg, title = '输入', placeholder = '', defaultValue = '') {
-  return _uiDialog({ title, message: msg, input: true, placeholder, defaultValue, okText: '确定', cancelText: '取消' })
-    .then(r => r.ok ? r.value : false);
+  return _openModal({ title, body: msg, input: true, placeholder, defaultValue });
 }
 
 let currentProject = localStorage.getItem('current_project') || '';
@@ -427,10 +425,6 @@ function toggleSidebar() {
   document.getElementById('overlay').classList.toggle('show');
 }
 
-function setNavActive(name) {
-  document.querySelectorAll('.nav-item, .bottom-nav-item').forEach(n => n.classList.toggle('active', n.dataset.page === name));
-}
-
 function showPage(name, ev) {
   const target = document.getElementById('page-' + name);
   if (!target) { console.warn('未知页面：' + name); return; }
@@ -451,7 +445,8 @@ function showPage(name, ev) {
   if (name === 'chat') loadChatHistory();
   
   // 高亮当前导航：按 data-page 精确匹配，不依赖 event（从代码里跳转也能正确高亮）
-  setNavActive(name);
+  document.querySelectorAll('.nav-item, .bottom-nav-item').forEach(n => n.classList.remove('active'));
+  document.querySelectorAll('[data-page="' + name + '"]').forEach(n => n.classList.add('active'));
   if (name && name !== 'setup' && name !== 'overview') localStorage.setItem('last_page', name);
   const pageTitleEl = document.getElementById('pageTitle');
   if (pageTitleEl) {
@@ -708,7 +703,7 @@ function chatEmptyHtml() {
       <button class="hero-chip" onclick="fillChat('给这本书加一个反转伏笔，让第3章埋下的线索在第8章回收')"><span class="chip-ico">✧</span><span>埋一个反转伏笔</span></button>
       <button class="hero-chip" onclick="fillChat('帮我梳理一下主角的人物小传和成长弧线')"><span class="chip-ico">✺</span><span>梳理主角人物小传</span></button>
     </div>
-    <div class="hero-hint">点击上方灵感直接填入，或在下方输入你的想法</div>
+    <div class="hero-hint"><span class="hero-key">Enter</span> 发送想法，或点击上方灵感直接填入</div>
   </div>`;
 }
 
@@ -744,7 +739,7 @@ function loadChatHistory() {
       if (h.role === 'user') {
         const div = document.createElement('div');
         div.style.cssText = 'display:flex;justify-content:flex-end;margin:24px 0';
-        div.innerHTML = '<div style="background:var(--accent);color:#05120e;padding:10px 16px;border-radius:18px 18px 6px 18px;max-width:85%;word-wrap:break-word;font-size:15px;line-height:1.6">'+esc(h.content)+'</div>';
+        div.innerHTML = '<div style="background:var(--accent);color:#000;padding:10px 16px;border-radius:18px 18px 6px 18px;max-width:85%;word-wrap:break-word;font-size:15px;line-height:1.6">'+esc(h.content)+'</div>';
         box.appendChild(div);
       } else {
         const div = document.createElement('div');
@@ -765,7 +760,7 @@ function loadChatHistory() {
             <div style="font-size:14px;color:var(--accent);font-weight:bold;margin-bottom:8px">确认修改第${chNum}章</div>
             <textarea id="modifyInput_${typingId}" style="width:100%;min-height:100px;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:8px;color:var(--text);font-size:13px;line-height:1.5;resize:vertical">${esc(cleanReply)}</textarea>
             <div style="display:flex;gap:8px;margin-top:8px">
-              <button onclick="modifyChapterWithInput(${chNum}, '${typingId}')" style="background:var(--accent);color:#05120e;border:none;border-radius:8px;padding:6px 12px;cursor:pointer;font-size:12px;flex:1">确认修改</button>
+              <button onclick="modifyChapterWithInput(${chNum}, '${typingId}')" style="background:var(--accent);color:#000;border:none;border-radius:8px;padding:6px 12px;cursor:pointer;font-size:12px;flex:1">确认修改</button>
               <button onclick="showPage('optimize')" style="background:none;border:1px solid var(--border);color:var(--text-dim);border-radius:8px;padding:6px 12px;cursor:pointer;font-size:12px">去优化控制台</button>
             </div>
           `;
@@ -793,7 +788,7 @@ async function sendChat() {
   // 添加用户消息气泡
   const userMsgDiv = document.createElement('div');
   userMsgDiv.style.cssText = 'display:flex;justify-content:flex-end;margin:24px 0';
-  userMsgDiv.innerHTML = '<div style="background:var(--accent);color:#05120e;padding:10px 16px;border-radius:18px 18px 6px 18px;max-width:85%;word-wrap:break-word;font-size:15px;line-height:1.6">'+esc(msg)+'</div>';
+  userMsgDiv.innerHTML = '<div style="background:var(--accent);color:#000;padding:10px 16px;border-radius:18px 18px 6px 18px;max-width:85%;word-wrap:break-word;font-size:15px;line-height:1.6">'+esc(msg)+'</div>';
   box.appendChild(userMsgDiv);
   
   // 根据消息内容显示不同状态
@@ -833,7 +828,7 @@ async function sendChat() {
     if (chMatch) {
       const chNum = chMatch[1];
       const chTitle = chMatch[2].split('\n')[0];
-      saveBtnHtml = `<button data-title="${esc(chTitle)}" onclick="saveChapter(${chNum}, this.dataset.title, '${typingId}')" style="background:var(--accent);color:#05120e;border:none;border-radius:8px;padding:6px 12px;cursor:pointer;font-size:12px;margin-left:8px">保存到第${chNum}章</button>`;
+      saveBtnHtml = `<button data-title="${esc(chTitle)}" onclick="saveChapter(${chNum}, this.dataset.title, '${typingId}')" style="background:var(--accent);color:#000;border:none;border-radius:8px;padding:6px 12px;cursor:pointer;font-size:12px;margin-left:8px">保存到第${chNum}章</button>`;
     }
     
     // 检测AI回复里有没有修改章节的标记：<<<MODIFY_CHAPTER:章节号>>>
@@ -848,7 +843,7 @@ async function sendChat() {
         <div style="font-size:14px;color:var(--accent);font-weight:bold;margin-bottom:8px">确认修改第${chNum}章</div>
         <textarea id="modifyInput_${typingId}" style="width:100%;min-height:100px;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:8px;color:var(--text);font-size:13px;line-height:1.5;resize:vertical">${esc(cleanReply)}</textarea>
         <div style="display:flex;gap:8px;margin-top:8px">
-          <button onclick="modifyChapterWithInput(${chNum}, '${typingId}')" style="background:var(--accent);color:#05120e;border:none;border-radius:8px;padding:6px 12px;cursor:pointer;font-size:12px;flex:1">确认修改</button>
+          <button onclick="modifyChapterWithInput(${chNum}, '${typingId}')" style="background:var(--accent);color:#000;border:none;border-radius:8px;padding:6px 12px;cursor:pointer;font-size:12px;flex:1">确认修改</button>
           <button onclick="showPage('optimize')" style="background:none;border:1px solid var(--border);color:var(--text-dim);border-radius:8px;padding:6px 12px;cursor:pointer;font-size:12px">去优化控制台</button>
         </div>
       </div>`;
@@ -1168,7 +1163,7 @@ async function drawWordChart() {
   const barW = (W - 60) / chs.length;
   chs.forEach((c, i) => {
     const h = (c.word_count || 0) / maxW * (H - 40);
-    ctx.fillStyle = c.word_count > 2800 ? '#52b85e' : c.word_count < 1500 ? '#d96b6b' : '#52b85e';
+    ctx.fillStyle = c.word_count > 2800 ? '#6abf69' : c.word_count < 1500 ? '#ff6b6b' : '#8aae3c';
     ctx.fillRect(40 + i * barW + 2, H - 20 - h, barW - 4, h);
   });
 }
@@ -1197,7 +1192,7 @@ async function loadFeedback() {
     <span style="font-size:12px;color:var(--text-dim)">共 ${window._feedbackList.length} 条建议</span>
     <button onclick="clearFeedback()" style="background:none;border:1px solid var(--border);border-radius:6px;padding:2px 8px;cursor:pointer;font-size:11px;color:var(--text-dim)">清空</button>
   </div>` + window._feedbackList.map((f, i) => `
-    <div style="background:linear-gradient(135deg, rgba(82,184,94,0.1) 0%, rgba(82,184,94,0.05) 100%);border:1px solid rgba(82,184,94,0.3);border-radius:12px;padding:14px;margin-bottom:10px;box-shadow:0 2px 8px rgba(0,0,0,0.1)">
+    <div style="background:linear-gradient(135deg, rgba(138,174,60,0.1) 0%, rgba(138,174,60,0.05) 100%);border:1px solid rgba(138,174,60,0.3);border-radius:12px;padding:14px;margin-bottom:10px;box-shadow:0 2px 8px rgba(0,0,0,0.1)">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
         <span style="font-size:14px;color:var(--accent);font-weight:bold;display:flex;align-items:center;gap:4px">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
@@ -1211,7 +1206,7 @@ async function loadFeedback() {
         <textarea id="feedback_${i}" style="width:100%;min-height:60px;background:var(--bg);border:1px solid var(--border);border-radius:6px;padding:6px;color:var(--text);font-size:13px;line-height:1.5;resize:vertical">${f.feedback}</textarea>
       </div>
       <div style="display:flex;gap:8px">
-        <button onclick="quickModifyByIndex(${i})" style="flex:1;background:var(--accent);color:#05120e;border:none;border-radius:8px;padding:8px 16px;cursor:pointer;font-size:13px;font-weight:bold;display:flex;align-items:center;justify-content:center;gap:4px">
+        <button onclick="quickModifyByIndex(${i})" style="flex:1;background:var(--accent);color:#000;border:none;border-radius:8px;padding:8px 16px;cursor:pointer;font-size:13px;font-weight:bold;display:flex;align-items:center;justify-content:center;gap:4px">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none">
             <path d="M13 2L3 14h7l-1 8 10-12h-7l1-8z" fill="#000"/>
           </svg>
@@ -1338,7 +1333,7 @@ async function loadLlmStatus() {
   const s = await (await fetch('/api/llm/status')).json();
   let html = `模型: ${s.model} | 间隔: ${s.min_interval}s<br>`;
   html += `Keys: ${s.total_keys}个，可用: ${s.keys.filter(k=>k.active).length}个，熔断: ${s.disabled_count}个<br>`;
-  html += s.keys.map(k => `<span style="display:inline-block;padding:2px 8px;border-radius:4px;margin:2px;background:${k.active?'rgba(0,217,163,0.2)':'rgba(217,107,107,0.2)'};color:${k.active?'var(--green)':'var(--red)'}">#${k.idx+1} ${k.active?'在用':'熔断'}</span>`).join('');
+  html += s.keys.map(k => `<span style="display:inline-block;padding:2px 8px;border-radius:4px;margin:2px;background:${k.active?'rgba(0,217,163,0.2)':'rgba(255,107,107,0.2)'};color:${k.active?'var(--green)':'var(--red)'}">#${k.idx+1} ${k.active?'在用':'熔断'}</span>`).join('');
   document.getElementById('llmStatus').innerHTML = html;
 }
 
@@ -1370,12 +1365,12 @@ function loadConsole() {
           prevKey = key;
           const type = log.stage || 'step';
           const icons = {
-            step: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#52b85e" stroke-width="2" style="display:inline;vertical-align:middle;margin-right:4px"><circle cx="12" cy="12" r="3"/></svg>',
-            processing: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#c9a86a" stroke-width="2" style="display:inline;vertical-align:middle;margin-right:4px"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>',
-            warning: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#c9a86a" stroke-width="2" style="display:inline;vertical-align:middle;margin-right:4px"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg>',
+            step: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8aae3c" stroke-width="2" style="display:inline;vertical-align:middle;margin-right:4px"><circle cx="12" cy="12" r="3"/></svg>',
+            processing: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#e4883f" stroke-width="2" style="display:inline;vertical-align:middle;margin-right:4px"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>',
+            warning: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#e4883f" stroke-width="2" style="display:inline;vertical-align:middle;margin-right:4px"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg>',
             error: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#e74c3c" stroke-width="2" style="display:inline;vertical-align:middle;margin-right:4px"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>',
-            writing: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#52b85e" stroke-width="2" style="display:inline;vertical-align:middle;margin-right:4px"><path d="M12 20h9M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>',
-            status: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#52b85e" stroke-width="2" style="display:inline;vertical-align:middle;margin-right:4px"><polygon points="5,3 19,12 5,21"/></svg>',
+            writing: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8aae3c" stroke-width="2" style="display:inline;vertical-align:middle;margin-right:4px"><path d="M12 20h9M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>',
+            status: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8aae3c" stroke-width="2" style="display:inline;vertical-align:middle;margin-right:4px"><polygon points="5,3 19,12 5,21"/></svg>',
           };
           const icon = icons[type] || icons.step;
           html += `<div class="log-line log-step" data-msg="${esc(msg)}">${icon}${esc(msg)}</div>`;
@@ -1440,11 +1435,11 @@ function loadConsole() {
       
       // 状态图标
       const icons = {
-        writing: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#52b85e" stroke-width="2"><path d="M12 20h9M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg> 正在写入',
-        step: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#52b85e" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 1v6m0 10v6m11-11h-6m-10 0H1"/></svg> 处理中',
-        warning: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#c9a86a" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg> 警告',
+        writing: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8aae3c" stroke-width="2"><path d="M12 20h9M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg> 正在写入',
+        step: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8aae3c" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 1v6m0 10v6m11-11h-6m-10 0H1"/></svg> 处理中',
+        warning: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#e4883f" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg> 警告',
         error: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#e74c3c" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg> 错误',
-        completed: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#52b85e" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg> 完成',
+        completed: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8aae3c" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg> 完成',
       };
       const icon = icons[data.type] || icons.step;
       if (statusIcon) statusIcon.innerHTML = icon;
@@ -1503,7 +1498,7 @@ function loadConsole() {
         if (logBox) {
           const lastLog = logBox.lastChild;
           if (lastLog && lastLog.classList && lastLog.classList.contains('log-writing')) {
-            const writingIcon = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#52b85e" stroke-width="2" style="display:inline;vertical-align:middle;margin-right:4px"><path d="M12 20h9M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>';
+            const writingIcon = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8aae3c" stroke-width="2" style="display:inline;vertical-align:middle;margin-right:4px"><path d="M12 20h9M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>';
             lastLog.innerHTML = writingIcon + `[${esc(data.ts || '')}] 已写 ${Number(data.chars) || 0} 字`;
             return;
           }
@@ -1537,12 +1532,12 @@ function loadConsole() {
         
         // 根据 type 自动显示 SVG 图标
         const icons = {
-          step: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#52b85e" stroke-width="2" style="display:inline;vertical-align:middle;margin-right:4px"><circle cx="12" cy="12" r="3"/></svg>',
-          processing: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#c9a86a" stroke-width="2" style="display:inline;vertical-align:middle;margin-right:4px"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>',
-          warning: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#c9a86a" stroke-width="2" style="display:inline;vertical-align:middle;margin-right:4px"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg>',
+          step: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8aae3c" stroke-width="2" style="display:inline;vertical-align:middle;margin-right:4px"><circle cx="12" cy="12" r="3"/></svg>',
+          processing: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#e4883f" stroke-width="2" style="display:inline;vertical-align:middle;margin-right:4px"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>',
+          warning: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#e4883f" stroke-width="2" style="display:inline;vertical-align:middle;margin-right:4px"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg>',
           error: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#e74c3c" stroke-width="2" style="display:inline;vertical-align:middle;margin-right:4px"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>',
-          writing: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#52b85e" stroke-width="2" style="display:inline;vertical-align:middle;margin-right:4px"><path d="M12 20h9M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>',
-          status: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#52b85e" stroke-width="2" style="display:inline;vertical-align:middle;margin-right:4px"><polygon points="5,3 19,12 5,21"/></svg>',
+          writing: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8aae3c" stroke-width="2" style="display:inline;vertical-align:middle;margin-right:4px"><path d="M12 20h9M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>',
+          status: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#8aae3c" stroke-width="2" style="display:inline;vertical-align:middle;margin-right:4px"><polygon points="5,3 19,12 5,21"/></svg>',
         };
         const icon = icons[data.type || data.stage] || icons.step;
         
@@ -2041,7 +2036,7 @@ function drawCharRelationGraph() {
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    ctx.fillStyle = '#0b0e0d';
+    ctx.fillStyle = '#0a0a14';
     ctx.fillRect(0, 0, W, H);
     ctx.restore();
     
@@ -2084,7 +2079,7 @@ function drawCharRelationGraph() {
       ctx.beginPath();
       ctx.moveTo(p1.x, p1.y);
       ctx.lineTo(p2.x, p2.y);
-      ctx.strokeStyle = c._role === 'antagonist' ? '#d96b6b' : '#7e9fae';
+      ctx.strokeStyle = c._role === 'antagonist' ? '#ff6b6b' : '#4a9eff';
       ctx.lineWidth = 2;
       ctx.stroke();
     });
@@ -2094,7 +2089,7 @@ function drawCharRelationGraph() {
       const p = positions[c.name];
       ctx.beginPath();
       ctx.arc(p.x, p.y, 20, 0, Math.PI * 2);
-      ctx.fillStyle = c._role === 'protagonist' ? '#52b85e' : c._role === 'antagonist' ? '#d96b6b' : '#7e9fae';
+      ctx.fillStyle = c._role === 'protagonist' ? '#8a9e3c' : c._role === 'antagonist' ? '#ff6b6b' : '#4a9eff';
       ctx.fill();
       ctx.strokeStyle = '#fff';
       ctx.lineWidth = 2;
@@ -2221,7 +2216,7 @@ function drawCharRelationGraph() {
             'ally': '盟友',
           }[rel.relation_type] || rel.relation_type;
           const strength = rel.strength > 0 ? `好感度 +${rel.strength}` : `好感度 ${rel.strength}`;
-          relationHtml = `<div style="font-size:12px;margin-top:8px;color:#d96b6b">和主角关系：${relText}（${strength}）</div>`;
+          relationHtml = `<div style="font-size:12px;margin-top:8px;color:#ff6b6b">和主角关系：${relText}（${strength}）</div>`;
         } else {
           relationHtml = `<div style="font-size:12px;margin-top:8px;color:var(--text-dim)">和主角关系：暂无记录</div>`;
         }
@@ -2281,7 +2276,7 @@ function renderCharGraph() {
         </div>
       </div>
       <div style="margin-top:6px;display:flex;align-items:center;gap:8px">
-        <span style="font-size:10px;padding:2px 8px;border-radius:10px;${dead?'background:rgba(217,107,107,0.15);color:#d96b6b;':'background:rgba(106,191,105,0.15);color:#52b85e;'}">${dead?'死亡':'存活'}</span>
+        <span style="font-size:10px;padding:2px 8px;border-radius:10px;${dead?'background:rgba(255,107,107,0.15);color:#ff6b6b;':'background:rgba(106,191,105,0.15);color:#6abf69;'}">${dead?'死亡':'存活'}</span>
         ${!dead ? `<button onclick="editCharacter('${c.id}')" style="padding:2px 8px;font-size:11px;background:var(--bg);border:1px solid var(--border);border-radius:6px;color:var(--text);cursor:pointer">编辑</button>` : ''}
       </div>
       ${c.state ? `<div style="font-size:11px;color:var(--text-dim);margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${c.state}</div>` : ''}
@@ -2322,7 +2317,7 @@ async function editCharacter(cid) {
     
     <div style="display:flex;gap:8px;justify-content:flex-end">
       <button id="editCancel" style="padding:8px 16px;background:transparent;border:1px solid var(--border);border-radius:8px;color:var(--text-dim);cursor:pointer;font-size:13px">取消</button>
-      <button id="editSave" style="padding:8px 16px;background:var(--accent);border:none;border-radius:8px;color:#05120e;cursor:pointer;font-size:13px">保存</button>
+      <button id="editSave" style="padding:8px 16px;background:var(--accent);border:none;border-radius:8px;color:#0b1008;cursor:pointer;font-size:13px">保存</button>
     </div>
   `;
   
@@ -2384,7 +2379,7 @@ async function drawTimeline() {
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    ctx.fillStyle = '#0b0e0d';
+    ctx.fillStyle = '#0a0a14';
     ctx.fillRect(0, 0, W, H);
     ctx.restore();
     
@@ -2393,10 +2388,10 @@ async function drawTimeline() {
     ctx.scale(_timelineScale, _timelineScale);
     
     // 画主线（上面）
-    ctx.strokeStyle = '#52b85e'; ctx.lineWidth = 2;
+    ctx.strokeStyle = '#8aae3c'; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.moveTo(20, H/3); ctx.lineTo(W-20, H/3); ctx.stroke();
     // 画伏笔线（下面）
-    ctx.strokeStyle = '#7e9fae'; ctx.lineWidth = 2;
+    ctx.strokeStyle = '#4a9eff'; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.moveTo(20, H*2/3); ctx.lineTo(W-20, H*2/3); ctx.stroke();
     // 记录每个点的位置和章节号
     window.timelinePoints = [];
@@ -2409,15 +2404,15 @@ async function drawTimeline() {
       const hasDiscovery = events.some(e => e.type === 'discovery');
       // 主线的点在上面
       if (hasFight) {
-        ctx.fillStyle = '#d96b6b'; // 红点 = 战斗
+        ctx.fillStyle = '#ff6b6b'; // 红点 = 战斗
       } else if (hasDiscovery) {
-        ctx.fillStyle = '#c9a86a'; // 黄点 = 发现
+        ctx.fillStyle = '#ffd93d'; // 黄点 = 发现
       } else {
-        ctx.fillStyle = '#7bd184'; // 绿点 = 普通
+        ctx.fillStyle = '#b5d96a'; // 绿点 = 普通
       }
       ctx.beginPath(); ctx.arc(x, H/3, 5, 0, Math.PI*2); ctx.fill();
       // 伏笔线的点在下面（蓝色）
-      ctx.fillStyle = '#7e9fae';
+      ctx.fillStyle = '#4a9eff';
       ctx.beginPath(); ctx.arc(x, H*2/3, 4, 0, Math.PI*2); ctx.fill();
       // 显示章节号
       ctx.fillStyle = '#888'; ctx.font = '10px sans-serif';
@@ -2506,7 +2501,7 @@ async function drawTimeline() {
       const events = timeline.filter(e => e.chapter === nearest.chapter);
       const detailDiv = document.getElementById('timelineDetail');
       if (events.length > 0) {
-        let html = '<div style="color:#7bd184;font-weight:bold;margin-bottom:8px">第' + nearest.chapter + '章</div>';
+        let html = '<div style="color:#b5d96a;font-weight:bold;margin-bottom:8px">第' + nearest.chapter + '章</div>';
         events.forEach(ev => {
           // 类型翻译成中文
           const typeMap = {
@@ -2516,17 +2511,17 @@ async function drawTimeline() {
             'fight': '战斗'
           };
           const typeName = typeMap[ev.type] || ev.type || '事件';
-          html += '<div style="margin-bottom:8px;padding:8px;background:#0b0e0d;border-radius:4px">';
-          html += '<div style="color:#52b85e;font-size:11px;margin-bottom:4px">' + typeName + '</div>';
+          html += '<div style="margin-bottom:8px;padding:8px;background:#0a0a14;border-radius:4px">';
+          html += '<div style="color:#8aae3c;font-size:11px;margin-bottom:4px">' + typeName + '</div>';
           html += '<div style="margin-bottom:4px">' + (ev.summary || '') + '</div>';
           if (ev.location) html += '<div style="color:#888;font-size:11px">地点：' + ev.location + '</div>';
-          if (ev.elapsed) html += '<div style="color:#c9a86a;font-size:11px">时间流逝：' + ev.elapsed + '</div>';
-          if (ev.characters && ev.characters.length > 0) html += '<div style="color:#7bd184;font-size:11px">出场人物：' + ev.characters.join('、') + '</div>';
+          if (ev.elapsed) html += '<div style="color:#ffd93d;font-size:11px">时间流逝：' + ev.elapsed + '</div>';
+          if (ev.characters && ev.characters.length > 0) html += '<div style="color:#b5d96a;font-size:11px">出场人物：' + ev.characters.join('、') + '</div>';
           html += '</div>';
         });
         detailDiv.innerHTML = html;
       } else {
-        detailDiv.innerHTML = '<div style="color:#7bd184;font-weight:bold">第' + nearest.chapter + '章</div><div>暂无事件数据</div>';
+        detailDiv.innerHTML = '<div style="color:#b5d96a;font-weight:bold">第' + nearest.chapter + '章</div><div>暂无事件数据</div>';
       }
     }
   };
@@ -2547,12 +2542,12 @@ async function loadForeshadows() {
       <div>第${f.plant_chapter}章埋${f.resolve_chapter ? ' → 第' + f.resolve_chapter + '章收' : ''}</div>
       <div style="margin-top:4px;color:var(--text)">${f.plant_summary}</div>
       ${f.resolve_summary ? `<div style="margin-top:4px;color:var(--text-dim);font-size:12px">回收：${f.resolve_summary}</div>` : ''}
-      ${canResolve ? `<button onclick="resolveForeshadow(${f.id})" style="margin-top:6px;padding:4px 8px;font-size:11px;background:var(--accent);border:none;border-radius:4px;color:#05120e;cursor:pointer">手动回收</button>` : ''}
+      ${canResolve ? `<button onclick="resolveForeshadow(${f.id})" style="margin-top:6px;padding:4px 8px;font-size:11px;background:var(--accent);border:none;border-radius:4px;color:#0b1008;cursor:pointer">手动回收</button>` : ''}
     </div>
   `).join('') : '<p style="color:var(--text-dim);font-size:13px">无</p>';
 
   document.getElementById('fsOverdueList').innerHTML = overdue.length ? overdue.map(f => `
-    <div style="padding:10px;background:var(--bg);border-radius:6px;margin-bottom:8px;font-size:13px;border-left:3px solid #d96b6b">
+    <div style="padding:10px;background:var(--bg);border-radius:6px;margin-bottom:8px;font-size:13px;border-left:3px solid #ff6b6b">
       <div>第${f.plant_chapter}章埋，已过 ${currentCh - f.plant_chapter} 章还没回收</div>
       <div style="margin-top:4px;color:var(--text)">${f.plant_summary}</div>
     </div>
@@ -2560,12 +2555,12 @@ async function loadForeshadows() {
 
   document.getElementById('fsList').innerHTML = `
     <div style="margin-bottom:12px">
-      <button onclick="addForeshadow()" style="padding:8px 16px;background:var(--accent);border:none;border-radius:6px;color:#05120e;cursor:pointer;font-size:13px">+ 手动加伏笔</button>
+      <button onclick="addForeshadow()" style="padding:8px 16px;background:var(--accent);border:none;border-radius:6px;color:#0b1008;cursor:pointer;font-size:13px">+ 手动加伏笔</button>
     </div>
     <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px">
       <div>
         <div style="font-size:13px;font-weight:600;color:var(--red);margin-bottom:8px"><svg style="width:14px;height:14px;vertical-align:middle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg> 超期未收（${overdue.length}）</div>
-        ${render(overdue, '#d96b6b', true)}
+        ${render(overdue, '#ff6b6b', true)}
       </div>
       <div>
         <div style="font-size:13px;font-weight:600;color:var(--orange);margin-bottom:8px"><svg style="width:14px;height:14px;vertical-align:middle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg> 进行中（${healthy.length}）</div>
@@ -2659,13 +2654,13 @@ async function loadProtagonistView() {
     // 倒序显示，最新的在上面
     const reversed = [...history].reverse();
     container.innerHTML = reversed.map(item => `
-      <div style="padding:16px;background:var(--bg);border-radius:8px;border-left:3px solid #d96b6b">
+      <div style="padding:16px;background:var(--bg);border-radius:8px;border-left:3px solid #ff6b6b">
         <div style="font-size:14px;font-weight:600;color:var(--text)">第${item.chapter}章</div>
-        ${item.saw ? `<div style="margin-top:10px;font-size:13px;line-height:1.6;color:var(--text)"><span style="color:#7e9fae;display:inline-flex;align-items:center;gap:4px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>看到：</span>${item.saw}</div>` : ''}
-        ${item.heard ? `<div style="margin-top:6px;font-size:13px;line-height:1.6;color:var(--text)"><span style="color:#52b85e;display:inline-flex;align-items:center;gap:4px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>听到：</span>${item.heard}</div>` : ''}
-        ${item.thoughts ? `<div style="margin-top:6px;font-size:13px;line-height:1.6;color:var(--text)"><span style="color:#c9a86a;display:inline-flex;align-items:center;gap:4px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>所想：</span>${item.thoughts}</div>` : ''}
-        ${item.feelings ? `<div style="margin-top:6px;font-size:13px;line-height:1.6;color:var(--text)"><span style="color:#d96b6b;display:inline-flex;align-items:center;gap:4px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>感受：</span>${item.feelings}</div>` : ''}
-        ${item.new_knowledge ? `<div style="margin-top:6px;font-size:13px;line-height:1.6;color:var(--text)"><span style="color:#52b85e;display:inline-flex;align-items:center;gap:4px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>新知道：</span>${item.new_knowledge}</div>` : ''}
+        ${item.saw ? `<div style="margin-top:10px;font-size:13px;line-height:1.6;color:var(--text)"><span style="color:#4a9eff;display:inline-flex;align-items:center;gap:4px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>看到：</span>${item.saw}</div>` : ''}
+        ${item.heard ? `<div style="margin-top:6px;font-size:13px;line-height:1.6;color:var(--text)"><span style="color:#8a9e3c;display:inline-flex;align-items:center;gap:4px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>听到：</span>${item.heard}</div>` : ''}
+        ${item.thoughts ? `<div style="margin-top:6px;font-size:13px;line-height:1.6;color:var(--text)"><span style="color:#ffd93d;display:inline-flex;align-items:center;gap:4px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>所想：</span>${item.thoughts}</div>` : ''}
+        ${item.feelings ? `<div style="margin-top:6px;font-size:13px;line-height:1.6;color:var(--text)"><span style="color:#ff6b6b;display:inline-flex;align-items:center;gap:4px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>感受：</span>${item.feelings}</div>` : ''}
+        ${item.new_knowledge ? `<div style="margin-top:6px;font-size:13px;line-height:1.6;color:var(--text)"><span style="color:#6abf69;display:inline-flex;align-items:center;gap:4px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>新知道：</span>${item.new_knowledge}</div>` : ''}
       </div>
     `).join('');
   } catch(e) {
@@ -2683,7 +2678,7 @@ function drawProtagonistChart(history) {
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    ctx.fillStyle = '#0b0e0d';
+    ctx.fillStyle = '#0a0a14';
     ctx.fillRect(0, 0, W, H);
     ctx.restore();
     
@@ -2717,7 +2712,7 @@ function drawProtagonistChart(history) {
     
     // 画情绪曲线（用 feelings 的长度模拟情绪强度）
     ctx.beginPath();
-    ctx.strokeStyle = '#d96b6b';
+    ctx.strokeStyle = '#ff6b6b';
     ctx.lineWidth = 2;
     
     recent.forEach((pv, i) => {
@@ -2732,7 +2727,7 @@ function drawProtagonistChart(history) {
       // 画节点
       ctx.beginPath();
       ctx.arc(x, y, 4, 0, Math.PI * 2);
-      ctx.fillStyle = '#d96b6b';
+      ctx.fillStyle = '#ff6b6b';
       ctx.fill();
       
       // 画章节号
@@ -2846,11 +2841,11 @@ function drawProtagonistChart(history) {
       detailCard.style.display = 'block';
       detailContent.innerHTML = `
         <div style="font-size:16px;font-weight:600;color:var(--text)">第${pv.chapter}章 · 主角视角</div>
-        ${pv.saw ? `<div style="margin-top:8px;font-size:13px;line-height:1.6;color:var(--text)"><span style="color:#7e9fae;display:inline-flex;align-items:center;gap:4px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>看到：</span>${pv.saw}</div>` : ''}
-        ${pv.heard ? `<div style="margin-top:6px;font-size:13px;line-height:1.6;color:var(--text)"><span style="color:#52b85e;display:inline-flex;align-items:center;gap:4px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>听到：</span>${pv.heard}</div>` : ''}
-        ${pv.thoughts ? `<div style="margin-top:6px;font-size:13px;line-height:1.6;color:var(--text)"><span style="color:#c9a86a;display:inline-flex;align-items:center;gap:4px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>所想：</span>${pv.thoughts}</div>` : ''}
-        ${pv.feelings ? `<div style="margin-top:6px;font-size:13px;line-height:1.6;color:var(--text)"><span style="color:#d96b6b;display:inline-flex;align-items:center;gap:4px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>感受：</span>${pv.feelings}</div>` : ''}
-        ${pv.new_knowledge ? `<div style="margin-top:6px;font-size:13px;line-height:1.6;color:var(--text)"><span style="color:#52b85e;display:inline-flex;align-items:center;gap:4px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>新知道：</span>${pv.new_knowledge}</div>` : ''}
+        ${pv.saw ? `<div style="margin-top:8px;font-size:13px;line-height:1.6;color:var(--text)"><span style="color:#4a9eff;display:inline-flex;align-items:center;gap:4px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>看到：</span>${pv.saw}</div>` : ''}
+        ${pv.heard ? `<div style="margin-top:6px;font-size:13px;line-height:1.6;color:var(--text)"><span style="color:#8a9e3c;display:inline-flex;align-items:center;gap:4px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>听到：</span>${pv.heard}</div>` : ''}
+        ${pv.thoughts ? `<div style="margin-top:6px;font-size:13px;line-height:1.6;color:var(--text)"><span style="color:#ffd93d;display:inline-flex;align-items:center;gap:4px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>所想：</span>${pv.thoughts}</div>` : ''}
+        ${pv.feelings ? `<div style="margin-top:6px;font-size:13px;line-height:1.6;color:var(--text)"><span style="color:#ff6b6b;display:inline-flex;align-items:center;gap:4px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>感受：</span>${pv.feelings}</div>` : ''}
+        ${pv.new_knowledge ? `<div style="margin-top:6px;font-size:13px;line-height:1.6;color:var(--text)"><span style="color:#6abf69;display:inline-flex;align-items:center;gap:4px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>新知道：</span>${pv.new_knowledge}</div>` : ''}
       `;
     } else {
       detailCard.style.display = 'none';
@@ -2956,7 +2951,7 @@ function drawOutlineGraph(chapters) {
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    ctx.fillStyle = '#0b0e0d';
+    ctx.fillStyle = '#0a0a14';
     ctx.fillRect(0, 0, W, H);
     ctx.restore();
     
@@ -2982,7 +2977,7 @@ function drawOutlineGraph(chapters) {
     ctx.beginPath();
     ctx.moveTo(padding, lineY);
     ctx.lineTo(W - padding, lineY);
-    ctx.strokeStyle = '#7e9fae';
+    ctx.strokeStyle = '#4a9eff';
     ctx.lineWidth = 2;
     ctx.stroke();
     
@@ -3007,7 +3002,7 @@ function drawOutlineGraph(chapters) {
       // 画节点
       ctx.beginPath();
       ctx.arc(x, lineY, 6, 0, Math.PI * 2);
-      ctx.fillStyle = '#7e9fae';
+      ctx.fillStyle = '#4a9eff';
       ctx.fill();
       ctx.strokeStyle = '#fff';
       ctx.lineWidth = 2;
@@ -3170,10 +3165,10 @@ async function loadWorldview() {
     // 世界观扩展（AI 自动提取的）
     const worldExt = r.world_extension || {};
     const extKeys = [
-      ['locations', '地点', '#7e9fae'],
-      ['factions', '势力', '#d96b6b'],
-      ['races', '种族', '#52b85e'],
-      ['items', '重要物品', '#c9a86a'],
+      ['locations', '地点', '#4a9eff'],
+      ['factions', '势力', '#ff6b6b'],
+      ['races', '种族', '#6abf69'],
+      ['items', '重要物品', '#ffd93d'],
     ];
     let hasExt = false;
     extKeys.forEach(([key, label, color]) => {
@@ -3206,7 +3201,7 @@ function drawPowerSystemGraph(powerSystem) {
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    ctx.fillStyle = '#0b0e0d';
+    ctx.fillStyle = '#0a0a14';
     ctx.fillRect(0, 0, W, H);
     ctx.restore();
     
@@ -3239,8 +3234,8 @@ function drawPowerSystemGraph(powerSystem) {
       
       // 画进度条
       const gradient = ctx.createLinearGradient(100, y, 100 + width, y);
-      gradient.addColorStop(0, '#7e9fae');
-      gradient.addColorStop(1, '#52b85e');
+      gradient.addColorStop(0, '#4a9eff');
+      gradient.addColorStop(1, '#8a9e3c');
       ctx.fillStyle = gradient;
       ctx.fillRect(100, y, width, barHeight);
       
@@ -3452,20 +3447,20 @@ function renderFsMap() {
   fctx.save();
   fctx.setTransform(1, 0, 0, 1, 0, 0);
   fctx.clearRect(0, 0, W, H);
-  fctx.fillStyle = '#0b0e0d';
+  fctx.fillStyle = '#0a0a14';
   fctx.fillRect(0, 0, W, H);
   fctx.restore();
   fctx.save();
   fctx.translate(_fsOffsetX, _fsOffsetY);
   fctx.scale(_fsScale, _fsScale);
   // 网格
-  fctx.strokeStyle = 'rgba(82,184,94,0.05)';
+  fctx.strokeStyle = 'rgba(138,174,60,0.05)';
   fctx.lineWidth = 1;
   for (let x = 0; x < W; x += 40) { fctx.beginPath(); fctx.moveTo(x, 0); fctx.lineTo(x, H); fctx.stroke(); }
   for (let y = 0; y < H; y += 40) { fctx.beginPath(); fctx.moveTo(0, y); fctx.lineTo(W, y); fctx.stroke(); }
   const regions = _worldMapData.regions || [];
   // 连线
-  fctx.strokeStyle = 'rgba(82,184,94,0.2)';
+  fctx.strokeStyle = 'rgba(138,174,60,0.2)';
   fctx.lineWidth = 1.5;
   fctx.setLineDash([5, 5]);
   regions.forEach((r, i) => {
@@ -3490,7 +3485,7 @@ function renderFsMap() {
   regions.forEach((r, idx) => {
     const cx = (r.x / 100) * W;
     const cy = (r.y / 100) * H;
-    const color = r.color || '#52b85e';
+    const color = r.color || '#8aae3c';
     const rand = _seededRandom(idx * 1000 + 42);
     const points = [];
     const n = 8;
@@ -3669,7 +3664,7 @@ function drawWorldMap(data) {
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    ctx.fillStyle = '#0b0e0d';
+    ctx.fillStyle = '#0a0a14';
     ctx.fillRect(0, 0, W, H);
     ctx.restore();
 
@@ -3678,14 +3673,14 @@ function drawWorldMap(data) {
     ctx.scale(_worldMapScale, _worldMapScale);
 
     // 网格
-    ctx.strokeStyle = 'rgba(82,184,94,0.05)';
+    ctx.strokeStyle = 'rgba(138,174,60,0.05)';
     ctx.lineWidth = 1;
     for (let x = 0; x < W; x += 40) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
     for (let y = 0; y < H; y += 40) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
 
     const regions = data.regions || [];
     // 连线
-    ctx.strokeStyle = 'rgba(82,184,94,0.2)';
+    ctx.strokeStyle = 'rgba(138,174,60,0.2)';
     ctx.lineWidth = 1.5;
     ctx.setLineDash([5, 5]);
     regions.forEach((r, i) => {
@@ -3711,7 +3706,7 @@ function drawWorldMap(data) {
     regions.forEach((r, idx) => {
       const cx = (r.x / 100) * W;
       const cy = (r.y / 100) * H;
-      const color = r.color || '#52b85e';
+      const color = r.color || '#8aae3c';
       const rand = _seededRandom(idx * 1000 + 42);
       // 生成不规则多边形（8 个点）
       const points = [];
@@ -4252,24 +4247,24 @@ async function runRadar() {
   if (r.rising && r.rising.length) {
     html += '<div style="margin:16px 0 8px;font-size:14px;color:var(--accent-light)">正在上升</div>';
     r.rising.forEach(t => {
-      html += '<div style="display:flex;gap:12px;background:rgba(82,184,94,0.08);border-radius:14px;padding:14px;margin:10px 0">'
-        + '<div style="flex-shrink:0;width:44px;height:44px;background:rgba(82,184,94,0.15);border-radius:12px;display:flex;align-items:center;justify-content:center;color:var(--accent-light)">'
+      html += '<div style="display:flex;gap:12px;background:rgba(138,174,60,0.08);border-radius:14px;padding:14px;margin:10px 0">'
+        + '<div style="flex-shrink:0;width:44px;height:44px;background:rgba(138,174,60,0.15);border-radius:12px;display:flex;align-items:center;justify-content:center;color:var(--accent-light)">'
         + '<svg style="width:22px;height:22px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">' + getIcon(t.genre) + '</svg></div>'
         + '<div style="flex:1;min-width:0">'
         + '<div style="font-size:16px;font-weight:600;color:var(--accent-light)">' + t.genre + '</div>'
         + '<div style="font-size:12px;color:var(--text-dim);margin:4px 0">' + t.why + '</div>'
-        + '<div style="font-size:13px;color:var(--orange);padding:6px 8px;background:rgba(201,168,106,0.1);border-radius:6px;margin:6px 0">钩子：' + t.hook + '</div>'
+        + '<div style="font-size:13px;color:var(--orange);padding:6px 8px;background:rgba(228,136,63,0.1);border-radius:6px;margin:6px 0">钩子：' + t.hook + '</div>'
         + '</div></div>';
     });
   }
   if (r.avoid && r.avoid.length) {
     html += '<div style="margin:16px 0 8px;font-size:14px;color:var(--red)">别碰</div><div style="display:flex;flex-wrap:wrap;gap:8px">';
-    r.avoid.forEach(a => html += '<span style="padding:6px 12px;background:rgba(217,107,107,0.15);border-radius:20px;font-size:13px;color:var(--red)">' + a + '</span>');
+    r.avoid.forEach(a => html += '<span style="padding:6px 12px;background:rgba(255,107,107,0.15);border-radius:20px;font-size:13px;color:var(--red)">' + a + '</span>');
     html += '</div>';
   }
   if (r.golden_ideas && r.golden_ideas.length) {
     html += '<div style="margin:16px 0 8px;font-size:14px;color:var(--accent-light)">黄金开篇建议</div>';
-    r.golden_ideas.forEach((g,i) => html += '<div style="background:linear-gradient(135deg,rgba(82,184,94,0.15),rgba(201,168,106,0.1));padding:14px;border-radius:12px;margin:8px 0;font-size:14px"><b>#'+(i+1)+'</b> '+g+'</div>');
+    r.golden_ideas.forEach((g,i) => html += '<div style="background:linear-gradient(135deg,rgba(138,174,60,0.15),rgba(228,136,63,0.1));padding:14px;border-radius:12px;margin:8px 0;font-size:14px"><b>#'+(i+1)+'</b> '+g+'</div>');
   }
   document.getElementById('radarResult').innerHTML = html || '分析失败，请重试';
 }
@@ -4772,7 +4767,7 @@ async function runDoctor() {
   const r = await runTask('runDoctor()', '检查中…', () => api('/api/projects/' + encodeURIComponent(currentProject) + '/doctor'));
   if (!r) { if (box) box.innerHTML = '<div style="color:var(--red)">检查失败</div>'; return; }
   let html = '';
-  if (r.ok) html += '<div style="color:#52b85e"><svg style="width:14px;height:14px;vertical-align:middle" viewBox="0 0 24 24" fill="none" stroke="#52b85e" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg> 体检通过</div>';
+  if (r.ok) html += '<div style="color:#4caf50"><svg style="width:14px;height:14px;vertical-align:middle" viewBox="0 0 24 24" fill="none" stroke="#4caf50" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg> 体检通过</div>';
   (r.issues || []).forEach(i => html += `<div style="color:#f44336;margin-top:4px">· ${esc(i)}</div>`);
   (r.warnings || []).forEach(w => html += `<div style="color:#ff9800;margin-top:4px">· ${esc(w)}</div>`);
   (r.info || []).forEach(i => html += `<div style="color:var(--text-dim);margin-top:4px">· ${esc(i)}</div>`);
@@ -5395,7 +5390,7 @@ function drawEmotionChart(chapters) {
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    ctx.fillStyle = '#0b0e0d';
+    ctx.fillStyle = '#0a0a14';
     ctx.fillRect(0, 0, W, H);
     ctx.restore();
     
@@ -5429,7 +5424,7 @@ function drawEmotionChart(chapters) {
     
     // 画折线
     ctx.beginPath();
-    ctx.strokeStyle = '#52b85e';
+    ctx.strokeStyle = '#8a9e3c';
     ctx.lineWidth = 2;
     
     recent.forEach((ch, i) => {
@@ -5454,7 +5449,7 @@ function drawEmotionChart(chapters) {
       
       ctx.beginPath();
       ctx.arc(x, y, 4, 0, Math.PI * 2);
-      ctx.fillStyle = '#52b85e';
+      ctx.fillStyle = '#8a9e3c';
       ctx.fill();
       
       // 画章节号
@@ -5857,12 +5852,6 @@ if (currentProject) {
   }
 })();
 
-// 首次进入时同步一次导航选中态（避免刷新后无选中项）
-(function syncNavOnLoad() {
-  const activePage = document.querySelector('.page.active');
-  if (activePage) setNavActive(activePage.id.replace('page-', ''));
-})();
-
 // 重启后端
 async function restartBackend() {
   toast('正在重启后端...');
@@ -5960,7 +5949,7 @@ async function loadRomance() {
       const romanceList = r.romance || [];
       if (romanceList.length) {
         historyEl.innerHTML = romanceList.map(item => `
-          <div style="padding:12px;background:var(--bg);border-radius:8px;border-left:3px solid #d96b6b">
+          <div style="padding:12px;background:var(--bg);border-radius:8px;border-left:3px solid #ff6b6b">
             <div style="font-size:14px;margin-bottom:4px">
               ${item.entity1} × ${item.entity2}
             </div>
@@ -5990,7 +5979,7 @@ function drawRomanceGraph(romanceList) {
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, W, H);
-    ctx.fillStyle = '#0b0e0d';
+    ctx.fillStyle = '#0a0a14';
     ctx.fillRect(0, 0, W, H);
     ctx.restore();
     
@@ -6040,7 +6029,7 @@ function drawRomanceGraph(romanceList) {
       ctx.beginPath();
       ctx.moveTo(p1.x, p1.y);
       ctx.lineTo(p2.x, p2.y);
-      ctx.strokeStyle = r.strength > 0 ? '#d96b6b' : '#888';
+      ctx.strokeStyle = r.strength > 0 ? '#ff6b6b' : '#888';
       ctx.lineWidth = Math.abs(r.strength) / 20 + 1;
       ctx.stroke();
     });
@@ -6050,7 +6039,7 @@ function drawRomanceGraph(romanceList) {
       const p = positions[c];
       ctx.beginPath();
       ctx.arc(p.x, p.y, 30, 0, Math.PI * 2);
-      ctx.fillStyle = c === mainChar ? '#d96b6b' : '#7e9fae';
+      ctx.fillStyle = c === mainChar ? '#ff6b6b' : '#4a9eff';
       ctx.fill();
       ctx.strokeStyle = '#fff';
       ctx.lineWidth = 2;
@@ -6155,7 +6144,7 @@ function drawRomanceGraph(romanceList) {
       rels.forEach(r => {
         const other = r.entity1 === clicked.char ? r.entity2 : r.entity1;
         const status = r.strength > 0 ? `好感度 +${r.strength}` : `好感度 ${r.strength}`;
-        const color = r.strength > 0 ? '#d96b6b' : '#888';
+        const color = r.strength > 0 ? '#ff6b6b' : '#888';
         html += `<div style="margin-top:6px;font-size:13px;color:var(--text)">
           和 <b>${other}</b>：<span style="color:${color}">${status}</span>
         </div>`;
@@ -6483,7 +6472,7 @@ async function runCanonCheck(silent) {
     const lv = { auto_fix: '可自动修', ask_human: '要你拍板', auto_redo: '建议重写', warn: '提醒' };
     let html = '';
     const list = (d.errors || []).concat(d.warnings || []);
-    if (!list.length) html += '<div style="color:#52b85e">设定自洽，可以直接开写</div>';
+    if (!list.length) html += '<div style="color:#4caf50">设定自洽，可以直接开写</div>';
     list.forEach(f => {
       const bad = f.level === 'ask_human';
       html += `<div style="margin:4px 0;color:${bad ? '#e57373' : '#bbb'}">· ${esc(f.msg)} <span class="hint">[${lv[f.level] || f.level}]</span></div>`;
@@ -6516,7 +6505,7 @@ async function repairCanon() {
   try {
     const r = await (await fetch('/api/projects/' + encodeURIComponent(currentProject) + '/canon/repair', { method: 'POST' })).json();
     const ch = (r.changes || []).map(c => `${c.field}: ${c.before} → ${c.after}`).join('；');
-    out.innerHTML = `<div style="color:#52b85e">已修 ${(r.changes || []).length} 项${ch ? '：' + esc(ch) : ''}</div><div class="hint">备份 ${esc(r.backup || '')}，如需还原到 story/state/ 下找同名 .bak 文件</div>`;
+    out.innerHTML = `<div style="color:#4caf50">已修 ${(r.changes || []).length} 项${ch ? '：' + esc(ch) : ''}</div><div class="hint">备份 ${esc(r.backup || '')}，如需还原到 story/state/ 下找同名 .bak 文件</div>`;
     await runCanonCheck(true);
     return r;
   } catch (e) { out.textContent = '修复失败：' + e.message; }
@@ -6535,7 +6524,7 @@ async function runDiagnostics() {
     (st.top || []).forEach(r => {
       html += `<div style="margin:3px 0;color:#e0b060">· ${esc(r.where)} <span class="hint">${r.n} 次</span></div>`;
     });
-    if (!(st.top || []).length) html += '<div style="color:#52b85e">没有异常被吞掉</div>';
+    if (!(st.top || []).length) html += '<div style="color:#4caf50">没有异常被吞掉</div>';
     const rec = (d.recent || []).slice(-8);
     if (rec.length) {
       html += '<div class="hint" style="margin-top:8px">最近日志</div>';
