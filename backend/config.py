@@ -10,8 +10,10 @@ else:
     ROOT = Path(__file__).parent.parent
 
 PROJECTS_DIR = ROOT / "projects"
+# 本地插件目录：用户自行放入/启用；默认不随仓库提交私人插件
+PLUGINS_DIR = ROOT / "plugins"
 
-VERSION = "2.1.0"
+VERSION = "2.3.0"
 
 
 def keys_path() -> Path:

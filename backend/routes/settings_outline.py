@@ -31,6 +31,23 @@ from main import (
 router = APIRouter()
 
 
+def _outline_text(value) -> str:
+    """大纲字段统一转多行文本：兼容模型/历史数据给的 list、dict，避免前端 textarea 显示 [object Object]。"""
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        return value.strip()
+    if isinstance(value, dict):
+        value = value.get("chapters") or value.get("volumes") or value.get("phases") or []
+    return _volumes_to_text(value)
+
+
+def _atomic_json(path, data):
+    from json_io import atomic_write_json
+    path.parent.mkdir(parents=True, exist_ok=True)
+    atomic_write_json(path, data, indent=2)
+
+
 def _parse_outline_json(text: str):
     """从模型输出中解析 JSON：兼容 ```json 代码块/前后解释文字；解析失败返回 None。"""
     import re as _re
@@ -82,8 +99,13 @@ def _repair_outline_json(raw_text: str, err: str, temperature: float, max_tokens
 @router.post("/api/generate/outline")
 def gen_outline(req: OutlineRequest):
     # 根据用户设定的总章数，计算分卷和阶段的章节范围
-    total = req.chapters
-    _outline_asked = min(int(total or 0), 120)  # 单次只要求前 120 章逐章大纲，避免长书输出被截断
+    try:
+        total = int(req.chapters)
+    except (TypeError, ValueError):
+        total = 0
+    if not 1 <= total <= 5000:
+        raise HTTPException(400, "总章数需在 1–5000 之间")
+    _outline_asked = min(total, 120)  # 单次只要求前 120 章逐章大纲，避免长书输出被截断
     phases_count = 4  # 4个阶段
     phase_chapters = total // phases_count
     # 题材留"自动"时先粗判一个，别让模型收到"风格：自动"这种没信息量的输入
@@ -252,6 +274,9 @@ def gen_outline(req: OutlineRequest):
     ).strip()
     result["protagonist_name"] = _ai_protag
     result["protagonist"] = _ai_protag
+    result["chapter_outline"] = _outline_text(result.get("chapter_outline", ""))
+    result["volumes"] = result.get("volumes") if isinstance(result.get("volumes"), list) else []
+    result["volume_outline"] = _outline_text(result["volumes"])
 
     if ref_mode:
         # 记录参考方式：save_settings / 写作引擎都靠它决定怎么用参考小说
@@ -293,10 +318,10 @@ def gen_outline(req: OutlineRequest):
                 "outline": result.get("outline", ""),
                 # 每章大纲之前只返回给页面、没写进 canon；如果页面没触发二次保存，
                 # 就会出现“页面有章节大纲、后端设定里没有”的分叉。
-                "chapter_outline": result.get("chapter_outline", ""),
+                "chapter_outline": result["chapter_outline"],
                 # 卷级大纲统一存"多行文本"（前端设置页按行渲染；以前存的是 list of dict，
                 # 设置页 sVo.value = s.volume_outline 会显示成 [object Object]）
-                "volume_outline": _volumes_to_text(result.get("volumes", [])),
+                "volume_outline": result["volume_outline"],
                 "phases": result.get("phases", []),
             }
             if ref_mode:
@@ -471,6 +496,7 @@ async def save_settings(name: str, req: SettingsRequest):
         if _lo_i and _hi_i and _lo_i < _hi_i:
             # 接口直接给了合法区间，尊重它，只补 words_per
             fixed_words = int((_lo_i + _hi_i) / 2)
+            fixed_words = max(300, min(10000, fixed_words))
             data["words_per"] = fixed_words
         else:
             try:
@@ -479,6 +505,7 @@ async def save_settings(name: str, req: SettingsRequest):
             except (TypeError, ValueError):
                 fixed_words = 0
             if fixed_words > 0:
+                fixed_words = max(300, min(10000, fixed_words))
                 data["words_per"] = fixed_words
                 data["words_min"] = str(max(300, int(fixed_words * 0.9)))
                 data["words_max"] = str(int(fixed_words * 1.1))
@@ -521,8 +548,7 @@ async def save_settings(name: str, req: SettingsRequest):
         except Exception as _exc:
             _diag.swallow(__name__, _exc)
 
-    canon_path.parent.mkdir(parents=True, exist_ok=True)
-    canon_path.write_text(json.dumps(canon, ensure_ascii=False, indent=2), encoding="utf-8")
+    _atomic_json(canon_path, canon)
     # 同时更新角色表和 project_meta（用合并后的 canon 值，避免空字符串把已有资料冲掉）
     canon_title = str(canon.get("title") or "")
     canon_genre = str(canon.get("genre") or "")
@@ -625,7 +651,7 @@ def generate_world_map(name: str):
             data = _json.loads(m.group())
             # 存到 canon.json
             canon["world_map"] = data
-            canon_path.write_text(_json.dumps(canon, ensure_ascii=False, indent=2), encoding="utf-8")
+            _atomic_json(canon_path, canon)
             return data
         return {"regions": [], "error": "LLM 返回格式错误"}
     except Exception as e:
@@ -756,12 +782,18 @@ def gen_chapter_outline(name: str):
 
     try:
         result = chat([{"role": "user", "content": prompt}])
-        import re
-        m = re.search(r'\{[\s\S]*\}', result)
-        if m:
-            data = _json.loads(m.group())
-            canon["chapter_outline"] = data
-            canon_path.write_text(_json.dumps(canon, ensure_ascii=False, indent=2), encoding="utf-8")
+        from engine.output_contract import extract_json
+        data = extract_json(result)
+        if isinstance(data, dict) and isinstance(data.get("volumes"), list):
+            # 这个接口生成的是“卷级大纲”，必须写到 volume_outline；
+            # 以前误写到 chapter_outline，存成 dict 会把分章大纲页面（按字符串 split）直接搞崩。
+            canon["volume_outline"] = _volumes_to_text(data["volumes"])
+            legacy = canon.get("chapter_outline")
+            if isinstance(legacy, dict):
+                if not canon.get("volume_outline"):
+                    canon["volume_outline"] = _outline_text(legacy)
+                canon["chapter_outline"] = ""
+            _atomic_json(canon_path, canon)
             return data
         return {"volumes": [], "error": "LLM 返回格式错误"}
     except Exception as e:
@@ -774,8 +806,11 @@ async def get_chapter_outline(name: str):
     canon_path = _get_canon_path(name)
     if canon_path.exists():
         canon = _json.loads(canon_path.read_text(encoding="utf-8"))
-        return canon.get("chapter_outline", {"chapters": []})
-    return {"chapters": []}
+        co = canon.get("chapter_outline")
+        if isinstance(co, (dict, list)):
+            return {"chapters": [], "chapter_outline": _outline_text(co)}
+        return {"chapters": [], "chapter_outline": co or ""}
+    return {"chapters": [], "chapter_outline": ""}
 
 
 @router.get("/api/projects/{name}/canon/check")
@@ -835,8 +870,8 @@ async def canon_repair(name: str):
     if not fixed["changes"]:
         return {"status": "nothing_to_fix", "changes": [], "before": before}
     bak = cp.with_suffix(f".json.bak_{time.strftime('%Y%m%d_%H%M%S')}")
-    bak.write_text(json.dumps(canon, ensure_ascii=False, indent=2), encoding="utf-8")
-    cp.write_text(json.dumps(fixed["canon"], ensure_ascii=False, indent=2), encoding="utf-8")
+    _atomic_json(bak, canon)
+    _atomic_json(cp, fixed["canon"])
     after = canon_consistency.check(fixed["canon"])
     _proj = PROJECTS_DIR / pname
     for _ch in fixed["changes"]:

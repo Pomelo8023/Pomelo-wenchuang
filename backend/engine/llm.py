@@ -13,6 +13,7 @@ from requests.adapters import HTTPAdapter
 
 from config import KEYS_PATH as KEYS_FILE
 import diagnostics as _diag
+from engine import providers as _providers
 from json_io import atomic_write_json, read_json
 
 # 线程级连接池复用：避免每次调用都重新做 TCP/TLS 握手（每次省约 0.3–1 秒，也减少 socket 抖动）
@@ -88,11 +89,13 @@ class TokenTracker:
         self.output_tokens = 0
         self.total_tokens = 0
         self.cached_tokens = 0
+        self.cache_write_tokens = 0
         self.estimated_calls = 0
         self.real_calls = 0
         self.by_role: dict = {}
         self.by_model: dict = {}
         self.by_stage: dict = {}
+        self.by_provider: dict = {}
         self.budget = RunBudget(max_calls, max_tokens)
         self.budget_exceeded = False
 
@@ -106,7 +109,8 @@ class TokenTracker:
 
     def add(self, prompt_tokens=0, completion_tokens=0, total_tokens=None, *,
             role: str = "", model: str = "", slot: int = 0, estimated: bool = False,
-            cached_tokens: int = 0, stage: str = ""):
+            cached_tokens: int = 0, cache_write_tokens: int = 0, provider: str = "",
+            stage: str = ""):
         def _i(v):
             try:
                 return max(0, int(v or 0))
@@ -115,12 +119,15 @@ class TokenTracker:
         pt, ct = _i(prompt_tokens), _i(completion_tokens)
         tt = _i(total_tokens) or (pt + ct)
         cached = _i(cached_tokens)
+        cw = _i(cache_write_tokens)
+        pv = str(provider or "openai")
         with self._lock:
             self.calls += 1
             self.input_tokens += pt
             self.output_tokens += ct
             self.total_tokens += tt
             self.cached_tokens += cached
+            self.cache_write_tokens += cw
             if estimated:
                 self.estimated_calls += 1
             else:
@@ -143,6 +150,16 @@ class TokenTracker:
             sb["input_tokens"] += pt
             sb["output_tokens"] += ct
             sb["total_tokens"] += tt
+            pb = self.by_provider.setdefault(pv, {
+                "calls": 0, "input_tokens": 0, "output_tokens": 0, "total_tokens": 0,
+                "cached_tokens": 0, "cache_write_tokens": 0,
+            })
+            pb["calls"] += 1
+            pb["input_tokens"] += pt
+            pb["output_tokens"] += ct
+            pb["total_tokens"] += tt
+            pb["cached_tokens"] += cached
+            pb["cache_write_tokens"] += cw
 
     def snapshot(self) -> dict:
         with self._lock:
@@ -151,12 +168,14 @@ class TokenTracker:
                 "output_tokens": self.output_tokens,
                 "total_tokens": self.total_tokens,
                 "cached_tokens": self.cached_tokens,
+                "cache_write_tokens": self.cache_write_tokens,
                 "calls": self.calls,
                 "estimated_calls": self.estimated_calls,
                 "real_calls": self.real_calls,
                 "by_role": {k: dict(v) for k, v in self.by_role.items()},
                 "by_model": {k: dict(v) for k, v in self.by_model.items()},
                 "by_stage": {k: dict(v) for k, v in self.by_stage.items()},
+                "by_provider": {k: dict(v) for k, v in self.by_provider.items()},
                 "budget": self.budget.to_dict(self.calls, self.total_tokens),
             }
 
@@ -164,7 +183,9 @@ class TokenTracker:
         s = self.snapshot()
         mark = "真实" if s["estimated_calls"] == 0 else (
             "全部估算" if s["real_calls"] == 0 else f"真实+估算({s['estimated_calls']}次估算)")
-        extra = f"，缓存命中{s['cached_tokens']}" if s.get("cached_tokens") else ""
+        extra = ""
+        if s.get("cached_tokens") or s.get("cache_write_tokens"):
+            extra = f"，缓存读{s.get('cached_tokens', 0)}/写{s.get('cache_write_tokens', 0)}"
         b = s.get("budget") or {}
         b_txt = f"，已达单章调用上限{s['calls']}次" if b.get("exceeded") else ""
         st = sorted((s.get("by_stage") or {}).items(),
@@ -240,11 +261,20 @@ def _extract_usage(obj) -> dict:
         cached = int(cached or 0)
     except (TypeError, ValueError):
         cached = 0
-    return {"prompt_tokens": pt, "completion_tokens": ct, "total_tokens": tt, "cached_tokens": cached}
+    cache_write = 0
+    if isinstance(ptd, dict):
+        cache_write = ptd.get("cache_creation_tokens") or ptd.get("cache_write_tokens") or 0
+    cache_write = cache_write or u.get("cache_creation_input_tokens") or 0
+    try:
+        cache_write = int(cache_write or 0)
+    except (TypeError, ValueError):
+        cache_write = 0
+    return {"prompt_tokens": pt, "completion_tokens": ct, "total_tokens": tt,
+            "cached_tokens": cached, "cache_write_tokens": cache_write}
 
 
 def _record_token_usage(messages, output_text, usage=None, *, role: str = "", slot: int = 0,
-                        model: str = "", stage: str = "") -> None:
+                        model: str = "", stage: str = "", provider: str = "openai") -> None:
     tr = _token_tracker.get()
     if tr is None:
         return
@@ -265,7 +295,9 @@ def _record_token_usage(messages, output_text, usage=None, *, role: str = "", sl
             ct = _estimate_tokens(output_text) if ct is None else ct
         tt = tt if tt is not None else (pt + ct)
     tr.add(pt, ct, tt, role=role, model=model, slot=slot, estimated=estimated,
-           cached_tokens=u.get("cached_tokens", 0), stage=stage)
+           cached_tokens=u.get("cached_tokens", 0),
+           cache_write_tokens=u.get("cache_write_tokens", 0),
+           provider=str(u.get("provider") or provider or "openai"), stage=stage)
 
 
 # ===== 模型分工：同一个模型池，按角色指定优先使用哪一个 =====
@@ -323,6 +355,8 @@ def available_slots() -> list:
     try:
         writer_providers, _ = _build_providers(_load_keys())
         return [{"slot": p.get("slot"), "model": p.get("model"), "name": p.get("name"),
+                 "provider": p.get("provider") or "openai",
+                 "cache_mode": p.get("cache_mode") or "",
                  "behavior": p.get("behavior") or {}}
                 for p in writer_providers]
     except Exception:
@@ -427,17 +461,30 @@ def _is_free_gateway(base_url: str) -> bool:
     return any(h in u for h in ("agnes-ai.com", "apihub.agnes"))
 
 
+def normalize_provider(value) -> str:
+    return _providers.normalize_provider(value)
+
+
 def _build_providers(keys: dict) -> tuple[list, list]:
-    # 最多 9 个配置：主力 + 备用若干
+    # 最多 3 条线：主力 + 备用；每条可分别选 openai / anthropic / gemini / ollama
     writer = []
     for i in range(1, MAX_SLOTS + 1):
-        base_url = keys.get(f"BASE_URL{i}", "")
-        model = keys.get(f"MODEL{i}", "")
-        api_key = keys.get(f"API_KEY{i}", "")
+        provider = _providers.normalize_provider((keys or {}).get(f"PROVIDER{i}"))
+        preset = _providers.preset(provider)
+        base_url = str((keys or {}).get(f"BASE_URL{i}", "") or "").strip()
+        model = str((keys or {}).get(f"MODEL{i}", "") or "").strip()
+        api_key = str((keys or {}).get(f"API_KEY{i}", "") or "").strip()
+        # 选了 Anthropic / Gemini / Ollama 但地址留空时用对应预设地址；Ollama 本地密钥可空
+        if not base_url and provider != "openai":
+            base_url = preset["base_url"]
+        if provider == "ollama" and not api_key:
+            api_key = "ollama"
         if base_url and model and api_key:
             beh = _load_behavior(keys, i)
             writer.append({"name": f"custom-{i}", "slot": i, "base_url": base_url,
                            "model": model, "key": api_key,
+                           "provider": provider,
+                           "cache_mode": preset.get("cache_mode") or "",
                            # 限流只对免费额度网关生效：官方/自建端点不限，避免白白拖慢写作
                            "rpm_limited": _is_free_gateway(base_url),
                            "behavior": beh,
@@ -449,7 +496,14 @@ def _build_providers(keys: dict) -> tuple[list, list]:
 def chat(messages: list, temperature: float = 0.85, max_tokens: int = 4000, fast: bool = False,
          role: str = "", slot: int = 0, stage: str = "") -> str:
     """自动容灾：熔断 + 多 key 轮换 + 429 退避。role 用来挑首选模型（writer/reviser/judge）
-    stage 用来给单章遥测分组（规划/写作/总检/局部修复…），并把所有调用纳入单章预算。"""
+    stage 用来给单章遥测分组（规划/写作/总检/局部修复…），并把所有调用纳入单章预算。
+
+    Provider 适配（第 5 章）：
+    - openai（默认）：完全沿用原 /chat/completions 通道，行为不变；
+    - ollama：使用规范化后的 OpenAI 兼容 /v1/chat/completions，密钥可留空；
+    - anthropic / gemini：先走原生协议（含缓存断点/缓存用量字段），原生失败自动回落该线的
+      OpenAI 兼容通道，再失败才切下一条线。上层调用签名完全不变。
+    """
     _tr0 = _token_tracker.get()
     if _tr0 is not None:
         _tr0.check_budget()
@@ -467,17 +521,74 @@ def chat(messages: list, temperature: float = 0.85, max_tokens: int = 4000, fast
         if not _provider_ok(p["name"]):
             errors.append(f"{p['name']}: 冷却中")
             continue
-        # 每个 provider 最多重试 2 次
-        for attempt in range(2):
+        provider = _providers.normalize_provider(p.get("provider"))
+        native_failed = False
+
+        # ----- 原生 Provider（Anthropic / Gemini）-----
+        if provider in _providers.NATIVE_PROVIDERS:
+            last_err = ""
+            skip_provider = False
+            for attempt in range(2):
+                try:
+                    if p.get("rpm_limited"):
+                        _rate_limit()
+                    res = _providers.call_native(provider, p, messages, temperature=temperature,
+                                                 max_tokens=max_tokens, stream=False)
+                    raw_txt = str(res.get("text") or "").strip()
+                    _out = _oc.clean(raw_txt)
+                    _usage = res.get("usage") or {}
+                    # 真实计费统计：空响应/拒答也消耗了 token，一并记账
+                    _record_token_usage(messages, _out, _usage, role=role,
+                                        slot=p.get("slot", 0), model=p.get("model", ""),
+                                        stage=stage, provider=provider)
+                    if _is_refusal(raw_txt):
+                        errors.append(f"{p['name']}: 上游拒答兜底")
+                        skip_provider = True
+                        break
+                    if not _out:
+                        raise RuntimeError("原生接口返回空正文")
+                    _record_success(p["name"])
+                    return _out
+                except InterruptedError:
+                    raise
+                except Exception as e:
+                    _status = int(getattr(e, "status_code", 0) or 0)
+                    last_err = f"{provider}原生失败: {str(e)[:100]}"
+                    if _is_unreachable(e):
+                        _record_failure(p["name"], unreachable=True)
+                        errors.append(f"{p['name']}: {last_err}")
+                        skip_provider = True
+                        break
+                    if _status in (429, 500, 502, 503, 504) and attempt == 0:
+                        time.sleep(2)
+                        continue
+                    break
+            if skip_provider:
+                continue
+            native_failed = True
+            errors.append(f"{p['name']}: {last_err or (provider + '原生失败')}")
+            # 不直接放弃：继续走下面的 OpenAI 兼容回落通道
+
+        # ----- OpenAI 兼容通道（原逻辑；也是新适配器失败后的回落）-----
+        max_attempts = 1 if native_failed else 2
+        compat_tag = provider if provider in ("openai", "ollama") else (provider + "_compat")
+        if p.get("rpm_limited"):
+            _rate_limit()
+        for attempt in range(max_attempts):
             try:
-                if p.get("rpm_limited"):
+                if attempt > 0 and p.get("rpm_limited"):
                     _rate_limit()
+                if provider == "openai":
+                    url = f"{p['base_url']}/chat/completions"
+                else:
+                    url = _providers.openai_chat_url(provider, p["base_url"])
+                extra = {} if native_failed else p.get("extra", {})
                 resp = _session().post(
-                    f"{p['base_url']}/chat/completions",
+                    url,
                     headers={"Authorization": f"Bearer {p['key']}"},
                     json={**{"model": p["model"], "messages": messages,
                              "temperature": temperature, "max_tokens": max_tokens},
-                          **p.get("extra", {})},
+                          **extra},
                     timeout=(10, 120),
                 )
                 if resp.status_code == 429:
@@ -498,7 +609,8 @@ def chat(messages: list, temperature: float = 0.85, max_tokens: int = 4000, fast
                 _out = _oc.clean(_txt)
                 # 真实计费统计：上游拒答/空响应也消耗了 token，一并记账
                 _record_token_usage(messages, _out, _usage, role=role,
-                                    slot=p.get("slot", 0), model=p.get("model", ""), stage=stage)
+                                    slot=p.get("slot", 0), model=p.get("model", ""),
+                                    stage=stage, provider=compat_tag)
                 # 上游兜底/拒答话术：当成失败换 key 重试，别把这句话写进正文
                 if _is_refusal(_txt):
                     errors.append(f"{p['name']}: 上游拒答兜底")
@@ -506,7 +618,7 @@ def chat(messages: list, temperature: float = 0.85, max_tokens: int = 4000, fast
                     continue
                 return _out
             except Exception as e:
-                errors.append(f"{p['name']}: {str(e)[:80]}")
+                errors.append(f"{p['name']}[{compat_tag}]: {str(e)[:80]}")
                 _hard = _is_unreachable(e)
                 _record_failure(p["name"], unreachable=_hard)
                 if _hard:
@@ -521,7 +633,11 @@ def chat_stream(messages: list, temperature: float = 0.85, max_tokens: int = 400
                 on_delta=None, fast: bool = False, stop_check=None, role: str = "", slot: int = 0,
                 stage: str = "") -> str:
     """流式版本：on_delta(str) 每收到一段文本回调一次，返回完整文本
-    stop_check: callable, 返回True则立马中断；stage 同时用于遥测分组和单章预算。"""
+    stop_check: callable, 返回True则立马中断；stage 同时用于遥测分组和单章预算。
+
+    与 chat 同一套 Provider 适配：原生流式失败（尚未输出任何文本时）自动回落 OpenAI 兼容流式；
+    若已经吐出部分正文再失败，为避免前端看到重复段落，不回落，直接切下一条线。
+    """
     _tr0 = _token_tracker.get()
     if _tr0 is not None:
         _tr0.check_budget()
@@ -539,97 +655,177 @@ def chat_stream(messages: list, temperature: float = 0.85, max_tokens: int = 400
         if not _provider_ok(p["name"]):
             errors.append(f"{p['name']}: 冷却中")
             continue
-        full = []
-        usage = None
-        usage_recorded = False
-        try:
-            if p.get("rpm_limited"):
-                _rate_limit()
-            base_payload = {"model": p["model"], "messages": messages,
-                            "temperature": temperature, "max_tokens": max_tokens, "stream": True}
-            # 让 OpenAI 兼容网关在流末尾回传真实 usage；不支持的网关（400/422）自动退回普通流式
-            base_payload["stream_options"] = {"include_usage": True}
+        provider = _providers.normalize_provider(p.get("provider"))
+        native_failed = False
 
-            def _post_stream(payload):
-                return _session().post(
-                    f"{p['base_url']}/chat/completions",
-                    headers={"Authorization": f"Bearer {p['key']}"},
-                    json={**payload, **p.get("extra", {})},
-                    timeout=(10, 120), stream=True,
-                )
+        # ----- 原生 Provider 流式（Anthropic / Gemini）-----
+        if provider in _providers.NATIVE_PROVIDERS:
+            skip_provider = False
+            last_err = ""
+            for attempt in range(2):
+                emitted = {"v": False}
+                state = {}
 
-            resp = _post_stream(base_payload)
-            if resp.status_code in (400, 422):
+                def _native_delta(t, _emitted=emitted):
+                    _emitted["v"] = True
+                    if on_delta:
+                        on_delta(t)
+
                 try:
-                    resp.close()
-                except Exception:
-                    pass
-                base_payload.pop("stream_options", None)
-                resp = _post_stream(base_payload)
-            try:
-                if resp.status_code != 200:
-                    errors.append(f"{p['name']}: HTTP {resp.status_code}")
-                    _record_failure(p["name"])
-                    continue
-                last_recv = time.time()
-                for line in resp.iter_lines():
-                    # 立马暂停检查（暂停抛 InterruptedError 走 except InterruptedError 原样上抛）
-                    if stop_check and stop_check():
-                        raise InterruptedError("用户暂停")
-                    # 读超时：60秒没收到有效数据就断开（空行不算收到内容，放在 if not line 之前）
-                    if time.time() - last_recv > 60:
-                        raise Exception("流式读超时：60秒没收到数据")
-                    if not line:
-                        continue
-                    line = line.decode("utf-8") if isinstance(line, bytes) else line
-                    if not line.startswith("data:"):
-                        continue
-                    data = line[5:].lstrip()
-                    if data.strip() == "[DONE]":
+                    if p.get("rpm_limited"):
+                        _rate_limit()
+                    res = _providers.call_native(provider, p, messages, temperature=temperature,
+                                                 max_tokens=max_tokens, stream=True,
+                                                 on_delta=_native_delta, stop_check=stop_check, state=state)
+                    raw_txt = str(res.get("text") or state.get("text") or "")
+                    _out = _oc.clean(raw_txt)
+                    _usage = res.get("usage") or state.get("usage") or {}
+                    _record_token_usage(messages, _out, _usage, role=role,
+                                        slot=p.get("slot", 0), model=p.get("model", ""),
+                                        stage=stage, provider=provider)
+                    if _is_refusal(raw_txt.strip()):
+                        errors.append(f"{p['name']}: 上游拒答兜底")
+                        skip_provider = True
                         break
+                    if not _out:
+                        raise RuntimeError("原生流式接口返回空正文")
+                    _record_success(p["name"])
+                    return _out
+                except InterruptedError:
+                    # 用户暂停：已生成部分与已消耗 token 照常记账，异常原样上抛
+                    partial = str(state.get("text") or "")
+                    if partial or state.get("usage"):
+                        _record_token_usage(messages, _oc.clean(partial), state.get("usage"),
+                                            role=role, slot=p.get("slot", 0),
+                                            model=p.get("model", ""), stage=stage, provider=provider)
+                    raise
+                except Exception as e:
+                    _status = int(getattr(e, "status_code", 0) or 0)
+                    last_err = f"{provider}原生流式失败: {str(e)[:100]}"
+                    if emitted["v"]:
+                        # 已经输出部分文本：不回落，避免同一段正文重复出现
+                        errors.append(f"{p['name']}: {last_err}")
+                        _record_failure(p["name"], unreachable=_is_unreachable(e))
+                        skip_provider = True
+                        break
+                    if _is_unreachable(e):
+                        _record_failure(p["name"], unreachable=True)
+                        errors.append(f"{p['name']}: {last_err}")
+                        skip_provider = True
+                        break
+                    if _status in (429, 500, 502, 503, 504) and attempt == 0:
+                        time.sleep(2)
+                        continue
+                    break
+            if skip_provider:
+                continue
+            native_failed = True
+            errors.append(f"{p['name']}: {last_err or (provider + '原生流式失败')}")
+
+        # ----- OpenAI 兼容流式（原逻辑；也是新适配器失败后的回落）-----
+        max_attempts = 1 if native_failed else 2
+        compat_tag = provider if provider in ("openai", "ollama") else (provider + "_compat")
+        for attempt in range(max_attempts):
+            full = []
+            usage = None
+            usage_recorded = False
+            try:
+                if p.get("rpm_limited"):
+                    _rate_limit()
+                if provider == "openai":
+                    url = f"{p['base_url']}/chat/completions"
+                else:
+                    url = _providers.openai_chat_url(provider, p["base_url"])
+                extra = {} if native_failed else p.get("extra", {})
+                base_payload = {"model": p["model"], "messages": messages,
+                                "temperature": temperature, "max_tokens": max_tokens, "stream": True}
+                # 让 OpenAI 兼容网关在流末尾回传真实 usage；不支持的网关（400/422）自动退回普通流式
+                base_payload["stream_options"] = {"include_usage": True}
+
+                def _post_stream(payload, _url=url, _extra=extra):
+                    return _session().post(
+                        _url,
+                        headers={"Authorization": f"Bearer {p['key']}"},
+                        json={**payload, **_extra},
+                        timeout=(10, 120), stream=True,
+                    )
+
+                resp = _post_stream(base_payload)
+                if resp.status_code in (400, 422) and not native_failed:
                     try:
-                        _obj = json.loads(data)
+                        resp.close()
                     except Exception:
-                        continue
-                    _u = _extract_usage(_obj)
-                    if _u:
-                        usage = _u
-                    _choices = _obj.get("choices") or []
-                    if not _choices:
-                        continue
-                    _delta = (_choices[0].get("delta") or {})
-                    delta = _delta.get("content", "") or ""
-                    if delta:
-                        full.append(delta)
-                        last_recv = time.time()
-                        if on_delta:
-                            on_delta(delta)
-                _out = _oc.clean("".join(full))
-                _record_token_usage(messages, _out, usage, role=role,
-                                    slot=p.get("slot", 0), model=p.get("model", ""), stage=stage)
-                usage_recorded = True
-                _record_success(p["name"])
-                return _out
-            except InterruptedError:
-                # 用户中途暂停：已生成部分与已消耗 token 仍要记账，但异常必须原样上抛
-                _record_token_usage(messages, _oc.clean("".join(full)), usage, role=role,
-                                    slot=p.get("slot", 0), model=p.get("model", ""), stage=stage)
-                usage_recorded = True
-                raise
-            finally:
-                # 必须关闭流式连接：非 200 换通道、用户暂停、超时或解析异常都不能泄漏 socket
+                        pass
+                    base_payload.pop("stream_options", None)
+                    resp = _post_stream(base_payload)
                 try:
-                    resp.close()
-                except Exception:
-                    pass
-        except InterruptedError:
-            # 用户点了暂停：必须原样抛给上层，绝不能当成"这个服务商挂了"去换 key 续写
-            raise
-        except Exception as e:
-            if not usage_recorded and full:
-                _record_token_usage(messages, _oc.clean("".join(full)), usage, role=role,
-                                    slot=p.get("slot", 0), model=p.get("model", ""), stage=stage)
-            errors.append(f"{p['name']}: {str(e)[:80]}")
-            _record_failure(p["name"], unreachable=_is_unreachable(e))
-            continue
+                    if resp.status_code != 200:
+                        errors.append(f"{p['name']}[{compat_tag}]: HTTP {resp.status_code}")
+                        _record_failure(p["name"])
+                        continue
+                    last_recv = time.time()
+                    for line in resp.iter_lines():
+                        # 立马暂停检查（暂停抛 InterruptedError 走 except InterruptedError 原样上抛）
+                        if stop_check and stop_check():
+                            raise InterruptedError("用户暂停")
+                        # 读超时：60秒没收到有效数据就断开（空行不算收到内容，放在 if not line 之前）
+                        if time.time() - last_recv > 60:
+                            raise Exception("流式读超时：60秒没收到数据")
+                        if not line:
+                            continue
+                        line = line.decode("utf-8") if isinstance(line, bytes) else line
+                        if not line.startswith("data:"):
+                            continue
+                        data = line[5:].lstrip()
+                        if data.strip() == "[DONE]":
+                            break
+                        try:
+                            _obj = json.loads(data)
+                        except Exception:
+                            continue
+                        _u = _extract_usage(_obj)
+                        if _u:
+                            usage = _u
+                        _choices = _obj.get("choices") or []
+                        if not _choices:
+                            continue
+                        _delta = (_choices[0].get("delta") or {})
+                        delta = _delta.get("content", "") or ""
+                        if delta:
+                            full.append(delta)
+                            last_recv = time.time()
+                            if on_delta:
+                                on_delta(delta)
+                    _out = _oc.clean("".join(full))
+                    _record_token_usage(messages, _out, usage, role=role,
+                                        slot=p.get("slot", 0), model=p.get("model", ""),
+                                        stage=stage, provider=compat_tag)
+                    usage_recorded = True
+                    _record_success(p["name"])
+                    return _out
+                except InterruptedError:
+                    # 用户中途暂停：已生成部分与已消耗 token 仍要记账，但异常必须原样上抛
+                    _record_token_usage(messages, _oc.clean("".join(full)), usage, role=role,
+                                        slot=p.get("slot", 0), model=p.get("model", ""),
+                                        stage=stage, provider=compat_tag)
+                    usage_recorded = True
+                    raise
+                finally:
+                    # 必须关闭流式连接：非 200 换通道、用户暂停、超时或解析异常都不能泄漏 socket
+                    try:
+                        resp.close()
+                    except Exception:
+                        pass
+            except InterruptedError:
+                # 用户点了暂停：必须原样抛给上层，绝不能当成"这个服务商挂了"去换 key 续写
+                raise
+            except Exception as e:
+                if not usage_recorded and full:
+                    _record_token_usage(messages, _oc.clean("".join(full)), usage, role=role,
+                                        slot=p.get("slot", 0), model=p.get("model", ""),
+                                        stage=stage, provider=compat_tag)
+                errors.append(f"{p['name']}[{compat_tag}]: {str(e)[:80]}")
+                _record_failure(p["name"], unreachable=_is_unreachable(e))
+                continue
+        _record_failure(p["name"])
     raise RuntimeError(f"所有服务商都失败: {'; '.join(errors) or '未配置 key'}")

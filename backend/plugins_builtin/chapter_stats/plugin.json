@@ -1,0 +1,10 @@
+{
+  "id": "chapter_stats",
+  "name": "章节统计",
+  "version": "1.0.0",
+  "description": "每章落库后统计汉字数、段落、句子、平均句长、对话引号与高频词，写进「插件运行结果」面板。纯本地代码，不调用模型、不改正文与设定。",
+  "author": "Pomelo 官方示例",
+  "entry": "main.py",
+  "hooks": ["chapter.after_commit", "book.completed"],
+  "permissions": ["read:chapter"]
+}

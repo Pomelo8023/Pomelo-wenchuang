@@ -79,8 +79,10 @@ def save_chapter_both(project: str, chapter: int, title: str, content: str,
     if ch <= 0:
         raise ValueError("章号必须大于 0")
     body = content or ""
-    clean_t = safe_chapter_title(title) if title and title.strip() else f"第{ch}章"
-    db_title = (title or "").strip().replace("\r", " ").replace("\n", " ") or f"第{ch}章"
+    raw_title = (title or "").strip().replace("\r", " ").replace("\n", " ")
+    clean_t = safe_chapter_title(raw_title) if raw_title else f"第{ch}章"
+    # 标题留空交给调用方保旧标题：这里先置空，写库时回退到库里已有的标题，避免把自定义标题冲成“第N章”
+    db_title = raw_title
 
     proj_dir = get_project_dir(pname)
     chapters_dir = Path(proj_dir) / "正文"

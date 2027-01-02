@@ -29,6 +29,26 @@ def _existing_db(name: str):
     return db
 
 
+
+def _load_canon(canon_path: Path) -> dict:
+    """读 canon.json；文件缺失或损坏时按无设定处理，导出不因此 500。"""
+    try:
+        if canon_path.exists():
+            data = json.loads(canon_path.read_text(encoding="utf-8"))
+            return data if isinstance(data, dict) else {}
+    except Exception:
+        pass
+    return {}
+
+
+def _book_title(canon: dict, safe: str) -> str:
+    return str(canon.get("title") or "").strip() or safe
+
+
+def _book_uid(safe: str) -> str:
+    import uuid
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, "pomelo-wenchuang:" + safe))
+
 # ===== 导出 TXT =====
 @router.get("/api/projects/{name}/export")
 async def export_txt(name: str):
@@ -70,8 +90,8 @@ async def export_epub(name: str):
 
     # 读取书名
     canon_path = _get_canon_path(safe)
-    canon = json.loads(canon_path.read_text(encoding="utf-8")) if canon_path.exists() else {}
-    book_title = canon.get("title", safe)
+    book_title = _book_title(_load_canon(canon_path), safe)
+    book_uid = _book_uid(safe)
 
     # 生成 EPUB
     from xml.sax.saxutils import escape as _xesc
@@ -113,6 +133,7 @@ async def export_epub(name: str):
   <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
     <dc:title>{_xesc(book_title)}</dc:title>
     <dc:language>zh-CN</dc:language>
+    <dc:identifier id="bookid">urn:uuid:{book_uid}</dc:identifier>
   </metadata>
   <manifest>
     <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>
@@ -133,7 +154,7 @@ async def export_epub(name: str):
 </navPoint>''')
         ncx = f'''<?xml version="1.0" encoding="utf-8"?>
 <ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1">
-  <head><meta name="dtb:uid" content="urn:uuid:{safe}"/></head>
+  <head><meta name="dtb:uid" content="urn:uuid:{book_uid}"/></head>
   <docTitle><text>{_xesc(book_title)}</text></docTitle>
   <navMap>
     {chr(10).join(nav_points)}
@@ -172,8 +193,7 @@ async def export_pdf(name: str):
 
     # 读取书名
     canon_path = _get_canon_path(safe)
-    canon = json.loads(canon_path.read_text(encoding="utf-8")) if canon_path.exists() else {}
-    book_title = canon.get("title", safe)
+    book_title = _book_title(_load_canon(canon_path), safe)
 
     # 注册中文字体：优先使用随项目分发的字体（APK/Linux/macOS/Windows 通用）
     font_candidates = [
@@ -197,10 +217,14 @@ async def export_pdf(name: str):
     buf = BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=A5, leftMargin=36, rightMargin=36, topMargin=36, bottomMargin=36)
     styles = getSampleStyleSheet()
-    title_style = ParagraphStyle('BookTitle', parent=styles['Title'], fontName=font_name, fontSize=20, leading=30)
-    head_style = ParagraphStyle('ChapTitle', parent=styles['Heading2'], fontName=font_name, fontSize=14, leading=24, spaceAfter=8)
+    # wordWrap='CJK'：中文没有空格分词，不设这个长段会整行冲出页面右边被裁掉
+    title_style = ParagraphStyle('BookTitle', parent=styles['Title'], fontName=font_name, fontSize=20,
+                                 leading=30, wordWrap='CJK')
+    head_style = ParagraphStyle('ChapTitle', parent=styles['Heading2'], fontName=font_name, fontSize=14,
+                                leading=24, spaceAfter=8, wordWrap='CJK')
     body_style = ParagraphStyle('Body', parent=styles['Normal'], fontName=font_name,
-                                fontSize=10.5, leading=18, firstLineIndent=21, spaceAfter=6)
+                                fontSize=10.5, leading=18, firstLineIndent=21, spaceAfter=6,
+                                wordWrap='CJK')
     story = []
 
     # 书名

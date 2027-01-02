@@ -26,6 +26,7 @@ from engine.llm import chat
 from engine import canon_consistency
 from engine import rulebook, incidents
 import diagnostics as _diag
+from json_io import atomic_write_json
 
 # 直接 `python main.py` 启动时本模块名为 __main__；提前登记为 "main"，
 # 避免 routes/quality.py 等子路由 `from main import ...` 时二次加载整个 main.py 造成循环导入。
@@ -650,14 +651,20 @@ class KeysRequest(BaseModel):
     BASE_URL1: str = ""
     MODEL1: str = ""
     API_KEY1: str = ""
+    PROVIDER1: str = ""
     BASE_URL2: str = ""
     MODEL2: str = ""
     API_KEY2: str = ""
+    PROVIDER2: str = ""
     BASE_URL3: str = ""
     MODEL3: str = ""
     API_KEY3: str = ""
+    PROVIDER3: str = ""
     MAX_TOKENS: str = ""
     TEMPERATURE: str = ""
+    PRICE_INPUT: str = ""
+    PRICE_CACHED_INPUT: str = ""
+    PRICE_OUTPUT: str = ""
     ZHIPU_KEY: str = ""
     SILICONFLOW_KEY: str = ""
     DEEPSEEK_KEY: str = ""
@@ -899,8 +906,29 @@ async def me_overview():
 
 @app.get("/api/me/backups")
 async def me_backups():
+    """我的 → 备份与恢复：按每本书列出可一键恢复的快照（每日备份 + 手动/章节归档 + 最新进度）。"""
     _overview, backups = _me_collect()
-    return {"backups": backups}
+    try:
+        from engine import backup_store as _bkstore
+    except Exception:
+        _bkstore = None
+    title_map = {b.get("project"): b.get("title") for b in backups}
+    projects, flat = [], []
+    if _bkstore is not None:
+        for d in _me_project_dirs():
+            try:
+                pts = _bkstore.list_restore_points(d, PROJECTS_DIR)
+            except Exception as e:
+                log.warning(f"列出 {d.name} 恢复点失败: {e}")
+                continue
+            for pt in pts:
+                pt["project"] = d.name
+                pt["title"] = title_map.get(d.name) or d.name
+                flat.append(pt)
+            projects.append({"project": d.name, "title": title_map.get(d.name) or d.name, "points": pts})
+    projects.sort(key=lambda g: max([float(x.get("timestamp") or 0) for x in g.get("points") or []] or [0]), reverse=True)
+    flat.sort(key=lambda x: float(x.get("timestamp") or 0), reverse=True)
+    return {"backups": backups, "projects": projects, "points": flat}
 
 
 @app.post("/api/me/cache/clear")
@@ -1221,6 +1249,10 @@ async def start_generate(req: GenerateRequest):
     # 项目不存在就直接报错：以前会顺手把目录建出来，跑空线程
     if not (PROJECTS_DIR / pname).exists():
         raise HTTPException(404, "项目不存在，先在书架新建一本书")
+    if not 1 <= int(req.total_chapters or 0) <= 5000:
+        raise HTTPException(400, "总章数需在 1–5000 之间")
+    if not 300 <= int(req.words_per or 0) <= 10000:
+        raise HTTPException(400, "每章字数需在 300–10000 之间")
 
     # 全书续写模式（非强制、非单章重写）：自动从“第一处缺章”继续，已有章节由引擎跳过保留。
     # 不再信任前端传来的 start_chapter（旧前端用进度指针+1，暂停在第7章会直接跳去写第8章，留下缺章）。
@@ -1330,7 +1362,7 @@ async def start_generate(req: GenerateRequest):
             import json
             canon = json.loads(canon_path.read_text(encoding="utf-8"))
             canon["words_per"] = req.words_per
-            canon_path.write_text(json.dumps(canon, ensure_ascii=False, indent=2), encoding="utf-8")
+            atomic_write_json(canon_path, canon, indent=2)
     except Exception as _exc:
         _diag.swallow(__name__, _exc)
 
@@ -1499,8 +1531,29 @@ async def get_progress(name: str):
         ).fetchone()
         # 按阶段汇总全书已经落账的 Token，并带上最近章节明细（界面直接展示钱烧在哪一步）
         by_stage = {}
+        by_provider = {}
         recent = []
+        cache_read = 0
+        cache_write = 0
         try:
+            # 缓存读/写存在 detail_json 里：按全书所有章节累计，不能只算最近 20 章
+            all_detail_rows = conn.execute("SELECT detail_json FROM token_usage").fetchall()
+            for ar in all_detail_rows:
+                try:
+                    ad = json.loads(ar[0] or "{}") if ar[0] else {}
+                except Exception:
+                    ad = {}
+                cache_read += int(ad.get("cached_tokens") or 0)
+                cache_write += int(ad.get("cache_write_tokens") or 0)
+                for k, v in (ad.get("by_provider") or {}).items():
+                    if not isinstance(v, dict):
+                        continue
+                    cur = by_provider.setdefault(str(k), {
+                        "calls": 0, "input_tokens": 0, "output_tokens": 0, "total_tokens": 0,
+                        "cached_tokens": 0, "cache_write_tokens": 0,
+                    })
+                    for f in ("calls", "input_tokens", "output_tokens", "total_tokens", "cached_tokens", "cache_write_tokens"):
+                        cur[f] += int(v.get(f) or 0)
             drows = conn.execute(
                 "SELECT chapter,input_tokens,output_tokens,total_tokens,calls,estimated_calls,detail_json "
                 "FROM token_usage ORDER BY chapter DESC LIMIT 20"
@@ -1515,6 +1568,8 @@ async def get_progress(name: str):
                 item = {"chapter": int(dr[0] or 0), "input_tokens": int(dr[1] or 0),
                         "output_tokens": int(dr[2] or 0), "total_tokens": int(dr[3] or 0),
                         "calls": int(dr[4] or 0), "estimated_calls": int(dr[5] or 0),
+                        "cached_tokens": int(detail.get("cached_tokens") or 0),
+                        "cache_write_tokens": int(detail.get("cache_write_tokens") or 0),
                         "by_stage": st}
                 if len(recent) < 6:
                     recent.append(item)
@@ -1538,7 +1593,10 @@ async def get_progress(name: str):
             "calls": int(trow[3] or 0),
             "estimated_calls": int(trow[4] or 0),
             "chapters": int(trow[5] or 0),
+            "cached_tokens": int(cache_read),
+            "cache_write_tokens": int(cache_write),
             "by_stage": by_stage,
+            "by_provider": by_provider,
             "recent_chapters": recent,
             "budget": _budget,
         }
@@ -1551,7 +1609,8 @@ async def get_progress(name: str):
             _budget = {"max_calls": 0, "max_tokens": 0}
         p["token_usage"] = {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0,
                             "calls": 0, "estimated_calls": 0, "chapters": 0,
-                            "by_stage": {}, "recent_chapters": [], "budget": _budget}
+                            "cached_tokens": 0, "cache_write_tokens": 0,
+                            "by_stage": {}, "by_provider": {}, "recent_chapters": [], "budget": _budget}
     # 当前章还在生成时，token_usage 表里还没有这一章；把内存里实时账本叠加展示，
     # 避免界面在整章写完前只显示上一章数据。写完落库后以 DB 为准，不重复累加。
     try:
@@ -1567,6 +1626,10 @@ async def get_progress(name: str):
                 p["token_usage"]["total_tokens"] += int(_live.get("total_tokens") or 0)
                 p["token_usage"]["calls"] += int(_live.get("calls") or 0)
                 p["token_usage"]["estimated_calls"] += int(_live.get("estimated_calls") or 0)
+                live_cached = int(_live.get("cached_tokens") or 0)
+                live_write = int(_live.get("cache_write_tokens") or 0)
+                p["token_usage"]["cached_tokens"] = int(p["token_usage"].get("cached_tokens") or 0) + live_cached
+                p["token_usage"]["cache_write_tokens"] = int(p["token_usage"].get("cache_write_tokens") or 0) + live_write
                 p["token_usage"]["chapters"] += 1
                 p["token_usage"]["live_chapter"] = _live_ch
                 p["token_usage"]["live_by_stage"] = _live.get("by_stage") or {}
@@ -1575,11 +1638,40 @@ async def get_progress(name: str):
                     "input_tokens": int(_live.get("input_tokens") or 0),
                     "output_tokens": int(_live.get("output_tokens") or 0),
                     "total_tokens": int(_live.get("total_tokens") or 0),
+                    "cached_tokens": live_cached,
+                    "cache_write_tokens": live_write,
                     "calls": int(_live.get("calls") or 0),
                     "estimated_calls": int(_live.get("estimated_calls") or 0),
                     "by_stage": _live.get("by_stage") or {},
+                    "by_provider": _live.get("by_provider") or {},
                     "budget": _live.get("budget") or {},
                 }
+                for k, v in (_live.get("by_provider") or {}).items():
+                    if not isinstance(v, dict):
+                        continue
+                    cur = p["token_usage"]["by_provider"].setdefault(str(k), {
+                        "calls": 0, "input_tokens": 0, "output_tokens": 0, "total_tokens": 0,
+                        "cached_tokens": 0, "cache_write_tokens": 0,
+                    })
+                    for f in ("calls", "input_tokens", "output_tokens", "total_tokens", "cached_tokens", "cache_write_tokens"):
+                        cur[f] += int(v.get(f) or 0)
+    except Exception:
+        pass
+    # 缓存命中率 + 费用估算（单价来自作者在 API 配置里填写；没填只展示 token，不编造金额）
+    try:
+        from engine import cache_aware as _cache_aware
+        _tu = p["token_usage"]
+        try:
+            _price_keys = crud.load_keys() or {}
+        except Exception:
+            _price_keys = {}
+        _cm = _cache_aware.cache_metrics(
+            int(_tu.get("input_tokens") or 0), int(_tu.get("total_tokens") or 0),
+            int(_tu.get("cached_tokens") or 0), int(_tu.get("cache_write_tokens") or 0),
+            int(_tu.get("output_tokens") or 0), _price_keys,
+        )
+        _tu["cache"] = _cm
+        _tu["cost"] = _cm.get("cost") or {}
     except Exception:
         pass
     conn.close()
@@ -2008,54 +2100,16 @@ async def chat_ai(req: ChatReq):
                         content = fp.read()[:200]
                         ctx += f"\n{f}：{content}..."
                 
-                # 检测用户问的是哪一章，读取完整内容
+                # 检测用户问的是哪一章，只读取一次完整内容（旧版这段逻辑重复粘贴了两遍）
                 import re
-                ch_match = re.search(r'第([一二三四五六七八九十百千\d]+)章', req.message)
-                if ch_match:
-                    ch_num_str = ch_match.group(1)
-                    # 中文数字转阿拉伯
-                    cn_num = {'一':1,'二':2,'三':3,'四':4,'五':5,'六':6,'七':7,'八':8,'九':9,'十':10,'百':100,'千':1000}
-                    ch_num = 0
-                    if ch_num_str.isdigit():
-                        ch_num = int(ch_num_str)
-                    else:
-                        # 简单中文数字转换
-                        if '十' in ch_num_str:
-                            parts = ch_num_str.split('十')
-                            ch_num = (cn_num.get(parts[0],1) if parts[0] else 1) * 10
-                            if len(parts) > 1 and parts[1]:
-                                ch_num += cn_num.get(parts[1],0)
-                        else:
-                            ch_num = cn_num.get(ch_num_str, 0)
-                    
-                    # 找到对应章节文件（支持第1章/第0001章两种格式）
+                ch_num = parse_chapter_no(req.message, 0)
+                if ch_num > 0:
                     for f in files:
                         f_num_match = re.search(r'第(\d+)章', f)
                         if f_num_match and int(f_num_match.group(1)) == ch_num:
                             with open(os.path.join(chapters_dir, f), 'r', encoding='utf-8') as fp:
                                 full_content = fp.read()
-                                ctx += f"\n\n【用户询问的章节完整内容】\n{f}：\n{full_content[:5000]}..."
-                            break
-                    ch_num = 0
-                    if ch_num_str.isdigit():
-                        ch_num = int(ch_num_str)
-                    else:
-                        # 简单中文数字转换
-                        if '十' in ch_num_str:
-                            parts = ch_num_str.split('十')
-                            ch_num = (cn_num.get(parts[0],1) if parts[0] else 1) * 10
-                            if len(parts) > 1 and parts[1]:
-                                ch_num += cn_num.get(parts[1],0)
-                        else:
-                            ch_num = cn_num.get(ch_num_str, 0)
-                    
-                    # 找到对应章节文件（支持第1章/第0001章两种格式）
-                    for f in files:
-                        f_num_match = re.search(r'第(\d+)章', f)
-                        if f_num_match and int(f_num_match.group(1)) == ch_num:
-                            with open(os.path.join(chapters_dir, f), 'r', encoding='utf-8') as fp:
-                                full_content = fp.read()
-                                ctx += f"\n\n【用户询问的章节完整内容】\n{f}：\n{full_content[:5000]}..."
+                            ctx += f"\n\n【用户询问的章节完整内容】\n{f}：\n{full_content[:5000]}..."
                             break
         except Exception as e:
             import traceback
@@ -2141,49 +2195,51 @@ modify_log_queue = {}  # {项目名: [ {chapter_num, status, time, message} ]}
 
 def load_modify_log_queue(pname):
     """从文件里加载修改日志队列"""
-    proj_dir = PROJECTS_DIR / pname
-    log_path = proj_dir / "story" / "state" / "modify_log.json"
+    log_path = PROJECTS_DIR / pname / "story" / "state" / "modify_log.json"
     if log_path.exists():
-        import json
-        return json.loads(log_path.read_text(encoding="utf-8"))
+        try:
+            data = json.loads(log_path.read_text(encoding="utf-8"))
+            return data if isinstance(data, list) else []
+        except Exception:
+            return []
     return []
 
 def save_modify_log_queue(pname, queue):
-    """保存修改日志队列到文件，只保留最近 50 条"""
+    """保存修改日志队列到文件，只保留最近 50 条；不存在的项目不顺手建目录"""
     proj_dir = PROJECTS_DIR / pname
+    if not proj_dir.is_dir():
+        return
     log_path = proj_dir / "story" / "state" / "modify_log.json"
-    log_path.parent.mkdir(parents=True, exist_ok=True)
-    import json
     # 只保留最近 50 条，更早的都删掉
     recent = queue[-50:] if len(queue) > 50 else queue
-    log_path.write_text(json.dumps(recent, ensure_ascii=False, indent=2), encoding="utf-8")
+    atomic_write_json(log_path, recent, indent=2)
 
-# 从文件加载接收器队列
+# 从文件加载接收器队列（只读：项目不存在时直接返回空，不创建目录）
 def load_feedback_queue(pname):
-    import os, json
-    from config import get_project_dir
-    proj_dir = str(get_project_dir(pname))
-    feedback_path = os.path.join(proj_dir, "story", "state", "feedback.json")
-    if os.path.exists(feedback_path):
-        with open(feedback_path, 'r', encoding='utf-8') as f:
-            return json.load(f)
+    feedback_path = PROJECTS_DIR / pname / "story" / "state" / "feedback.json"
+    if feedback_path.exists():
+        try:
+            data = json.loads(feedback_path.read_text(encoding="utf-8"))
+            return data if isinstance(data, list) else []
+        except Exception:
+            return []
     return []
 
-# 保存接收器队列到文件，只保留最近 50 条
+# 保存接收器队列到文件，只保留最近 50 条；项目已被删除时不写盘
 def save_feedback_queue(pname, queue):
-    import os, json
-    from config import get_project_dir
-    proj_dir = str(get_project_dir(pname))
-    os.makedirs(os.path.join(proj_dir, "story", "state"), exist_ok=True)
-    feedback_path = os.path.join(proj_dir, "story", "state", "feedback.json")
+    proj_dir = PROJECTS_DIR / pname
+    if not proj_dir.is_dir():
+        return
+    feedback_path = proj_dir / "story" / "state" / "feedback.json"
     # 只保留最近 50 条，更早的都删掉
     recent = queue[-50:] if len(queue) > 50 else queue
-    with open(feedback_path, 'w', encoding='utf-8') as f:
-        json.dump(recent, f, ensure_ascii=False, indent=2)
+    atomic_write_json(feedback_path, recent, indent=2)
 
 @app.post("/api/add_feedback")
 async def add_feedback(req: FeedbackReq):
     pname = safe_project_name(req.project)
+    if not (PROJECTS_DIR / pname).is_dir():
+        raise HTTPException(404, "项目不存在，请从书架重新进入或新建一本书")
     if pname not in feedback_queue:
         feedback_queue[pname] = load_feedback_queue(pname)
     feedback_queue[pname].append({
@@ -2193,6 +2249,22 @@ async def add_feedback(req: FeedbackReq):
     })
     save_feedback_queue(pname, feedback_queue[pname])
     return {"ok": True, "count": len(feedback_queue[pname])}
+
+@app.delete("/api/feedback/{project}/{index}")
+async def delete_feedback(project: str, index: int):
+    """删除单条修改建议：原子删除并保留其余条目的原始时间，避免旧版“清空+逐条重加”中断丢数据。"""
+    pname = safe_project_name(project)
+    if not (PROJECTS_DIR / pname).is_dir():
+        raise HTTPException(404, "项目不存在，请从书架重新进入或新建一本书")
+    if pname not in feedback_queue:
+        feedback_queue[pname] = load_feedback_queue(pname)
+    items = feedback_queue.get(pname, [])
+    if index < 0 or index >= len(items):
+        raise HTTPException(404, "这条修改建议已不存在，请刷新后重试")
+    items.pop(index)
+    feedback_queue[pname] = items
+    save_feedback_queue(pname, items)
+    return {"ok": True, "count": len(items)}
 
 @app.get("/api/get_feedback/{project}")
 async def get_feedback(project: str):
@@ -2257,7 +2329,27 @@ def _sync_chapter_to_db(project: str, chapter: int, title: str, content: str) ->
 @app.post("/api/save_chapter")
 async def save_chapter(req: SaveChapterReq):
     from database.chapter_files import save_chapter_both
-    r = save_chapter_both(req.project, req.chapter_num, req.title, req.content, with_header=False)
+    pname = safe_project_name(req.project)
+    if not (PROJECTS_DIR / pname).is_dir():
+        raise HTTPException(404, "项目不存在，请从书架重新进入或新建一本书")
+    if int(req.chapter_num or 0) <= 0:
+        raise HTTPException(400, "章号必须大于 0")
+    if not (req.content or "").strip():
+        raise HTTPException(400, "正文不能为空")
+    # 手动编辑弹窗只回传正文不带标题：沿用库里原标题，并统一写回 "# 标题" 头，
+    # 否则文件丢标题，后续 AI 修改会连带把数据库里的自定义章节名冲成“第N章”。
+    title = (req.title or "").strip()
+    if not title:
+        try:
+            conn = crud.get_conn(get_project_db(pname))
+            try:
+                old = crud.get_chapter(conn, req.chapter_num) or {}
+                title = (old.get("title") or "").strip()
+            finally:
+                conn.close()
+        except Exception:
+            title = ""
+    r = save_chapter_both(pname, req.chapter_num, title, req.content, with_header=True)
     return {"ok": True, "file": r["file"], "db": r["db"],
             **({"warning": r["warning"]} if r.get("warning") else {})}
 
@@ -2278,8 +2370,12 @@ async def modify_chapter(req: ModifyChapterReq):
     from datetime import datetime
     
     pname = safe_project_name(req.project)
+    if not (PROJECTS_DIR / pname).is_dir():
+        raise HTTPException(404, "项目不存在，请从书架重新进入或新建一本书")
     proj_dir = str(get_project_dir(pname))
     chapters_dir = os.path.join(proj_dir, "正文")
+    if not os.path.isdir(chapters_dir):
+        raise HTTPException(404, f"第{req.chapter_num}章不存在")
     
     # 记录修改日志：正在处理
     if pname not in modify_log_queue:
@@ -2320,6 +2416,17 @@ async def modify_chapter(req: ModifyChapterReq):
     with open(os.path.join(chapters_dir, target_file), 'r', encoding='utf-8') as f:
         _raw_md = f.read()
     old_title, old_content = strip_md_header(_raw_md)
+    if not old_title:
+        # 兼容旧版手动编辑丢过标题的 md：从库里补回原标题，保存时不把章节名冲掉
+        try:
+            conn = crud.get_conn(get_project_db(pname))
+            try:
+                _row = crud.get_chapter(conn, req.chapter_num) or {}
+                old_title = (_row.get("title") or "").strip()
+            finally:
+                conn.close()
+        except Exception:
+            old_title = ""
     
     modify_log_queue[pname].append({
         "chapter_num": req.chapter_num,
@@ -2676,7 +2783,7 @@ def import_novel(req: ImportReq):
         if not isinstance(canon, dict):
             canon = {}
         canon["title"] = title
-        cpath.write_text(json.dumps(canon, ensure_ascii=False, indent=2), encoding="utf-8")
+        atomic_write_json(cpath, canon, indent=2)
     except Exception as _exc:
         _diag.swallow(__name__, _exc)
 
@@ -2834,7 +2941,7 @@ def _parse_epub_text(raw: bytes) -> str:
         return _parse_epub_stdlib(raw)
 
 
-def _import_file_sync(project: str, filename: str, raw: bytes):
+def _import_file_sync(project: str, filename: str, raw: bytes, force: bool = False):
     """在后台线程里解析 EPUB/TXT 并执行导入（不阻塞事件循环）。"""
     ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
     if ext == "epub":
@@ -2862,23 +2969,37 @@ def _import_file_sync(project: str, filename: str, raw: bytes):
     # 复用文本导入逻辑（默认书名取文件名去扩展名，避免书名带着 .txt）
     stem = Path(filename).stem.strip() or "未命名"
     proj_name = (project or "").strip()
-    if not proj_name:
+    if proj_name:
+        try:
+            proj_name = safe_project_name(proj_name)
+        except ValueError as _e:
+            raise HTTPException(400, str(_e))
+        # 导入到已有作品时保留原书名，不能拿上传文件名把书名冲掉
+        try:
+            _cp = PROJECTS_DIR / proj_name / "story" / "state" / "canon.json"
+            if _cp.exists():
+                _old_title = str((json.loads(_cp.read_text(encoding="utf-8")) or {}).get("title") or "").strip()
+                if _old_title:
+                    stem = _old_title
+        except Exception:
+            pass
+    else:
         try:
             proj_name = safe_project_name(stem)
         except ValueError:
             proj_name = "imported"
-    req = ImportReq(project=proj_name, title=stem, content=content)
+    req = ImportReq(project=proj_name, title=stem, content=content, force=bool(force))
     return import_novel(req)
 
 
 @app.post("/api/import-file")
-async def import_file(project: str = "", file: UploadFile = File(...)):
-    """上传EPUB/TXT文件导入（文件解析与同步 LLM 导入放入后台线程，避免卡死整个应用）"""
+async def import_file(project: str = "", force: bool = False, file: UploadFile = File(...)):
+    """上传EPUB/TXT文件导入（project/force 走查询参数；解析与 LLM 导入放线程池避免卡死）"""
     raw = await file.read(MAX_IMPORT_BYTES + 1)
     await file.close()
     if len(raw) > MAX_IMPORT_BYTES:
         raise HTTPException(413, "文件过大，单个文件不能超过 30 MB")
-    return await asyncio.to_thread(_import_file_sync, project or "", file.filename or "", raw)
+    return await asyncio.to_thread(_import_file_sync, project or "", file.filename or "", raw, bool(force))
 
 
 # ===== 风格指纹提取 =====
@@ -2906,16 +3027,26 @@ def extract_style(req: ExtractStyleReq):
 }}
 
 只输出JSON。"""
+    project = (req.project or "").strip()
+    pname = ""
+    if project:
+        pname = safe_project_name(project)
+        if not (PROJECTS_DIR / pname).is_dir():
+            raise HTTPException(404, "项目不存在，请从书架重新进入或新建一本书")
     result = chat(messages=[{"role": "user", "content": prompt}], temperature=0.3, max_tokens=500, fast=True)
     try:
-        import json
-        style = json.loads(result)
-        # 存到项目meta
-        db = get_project_db(req.project)
-        from database import crud
-        conn = crud.get_conn(db)
-        crud.update_meta(conn, style=json.dumps(style, ensure_ascii=False))
-        conn.close()
+        from engine.output_contract import extract_json
+        style = extract_json(result)
+        if not isinstance(style, dict) or not style:
+            raise HTTPException(502, "文风提取失败：模型没有返回可解析的 JSON，请重试")
+        # 只有当前确实选了书才写入项目设定；不再为了读风格顺手建出一本空书
+        if pname:
+            db = _require_existing_db(pname)
+            conn = crud.get_conn(db)
+            try:
+                crud.update_meta(conn, style=json.dumps(style, ensure_ascii=False))
+            finally:
+                conn.close()
         return {"style": style}
     except HTTPException:
         raise
@@ -2981,14 +3112,17 @@ def deslop_chapter(req: DeslopReq):
         rewritten.append(guard_revision(seg, out, "去AI味")["text"])
 
     new_content = "\n".join(rewritten)
-    if not new_content.strip():
+    if not new_content.strip() or new_content.strip() == (content or "").strip():
         return {"before": len(content), "after": len(content), "changed": False}
 
-    conn = crud.get_conn(db_path)
-    crud.save_chapter(conn, req.chapter, row["title"], new_content, summary=row.get("summary", ""))
-    conn.close()
-    return {"before": len(content), "after": len(new_content), "segments": len(pieces),
+    # 正文以 md + SQLite 双写为准：以前只写库不写 md，下一次 AI 修改读旧 md 会把去味结果覆盖掉
+    from database.chapter_files import save_chapter_both
+    saved = save_chapter_both(safe_project_name(req.project), req.chapter, row["title"], new_content, with_header=True)
+    resp = {"before": len(content), "after": len(new_content), "segments": len(pieces),
             "changed": True}
+    if saved.get("warning"):
+        resp["warning"] = saved["warning"]
+    return resp
 
 
 # ===== 深度审稿 =====
@@ -3105,18 +3239,23 @@ async def llm_status():
     """返回当前 LLM key 池状态"""
     from engine import llm
     keys = crud.load_keys()
-    providers = []
+    from engine import providers as _provider_adapters
+    providers_list = []
     for i in range(1, llm.MAX_SLOTS + 1):
-        base_url = keys.get(f"BASE_URL{i}", "")
-        model = keys.get(f"MODEL{i}", "")
-        api_key = keys.get(f"API_KEY{i}", "")
+        provider = llm.normalize_provider(keys.get(f"PROVIDER{i}"))
+        preset = _provider_adapters.preset(provider)
+        base_url = str(keys.get(f"BASE_URL{i}", "") or "").strip()
+        if not base_url and provider != "openai":
+            base_url = preset["base_url"]
+        model = str(keys.get(f"MODEL{i}", "") or "").strip()
+        api_key = str(keys.get(f"API_KEY{i}", "") or "").strip() or ("ollama" if provider == "ollama" else "")
         if base_url and model and api_key:
-            providers.append({"idx": i-1, "active": True, "model": model})
+            providers_list.append({"idx": i-1, "active": True, "model": model, "provider": provider})
     return {
-        "total_keys": len(providers),
-        "model": providers[0]["model"] if providers else "未配置",
+        "total_keys": len(providers_list),
+        "model": providers_list[0]["model"] if providers_list else "未配置",
         "min_interval": llm.MIN_INTERVAL,
-        "keys": providers,
+        "keys": providers_list,
         "disabled_count": 0,
     }
 
@@ -3146,10 +3285,14 @@ async def chat_edit(req: ChatEditReq):
     if not row:
         raise HTTPException(404, "章节不存在")
 
+    _src = row['content'] or ''
+    # 不截断原文：以前只喂前 6000 字却要求输出完整章节，长章节必被截断；
+    # max_tokens 按原文长度估算（上限 16000），避免输出到一半被硬截。
+    _max_tok = max(3500, min(16000, int(len(_src) * 1.8) + 600))
     prompt = f"""你是网文编辑。用户要求：{req.instruction}
 
 请按要求修改下面这一章，输出完整修改后的章节正文：
-{row['content'][:6000]}
+{_src}
 
 只输出修改后的正文，不要解释。"""
 
@@ -3161,7 +3304,7 @@ async def chat_edit(req: ChatEditReq):
             from engine.llm import chat_stream
             try:
                 chat_stream(messages=[{"role": "user", "content": prompt}],
-                            temperature=0.7, max_tokens=3500, fast=True,
+                            temperature=0.7, max_tokens=_max_tok, fast=True,
                             on_delta=lambda x: q.put(("d", x)))
             except Exception as e:
                 q.put(("err", str(e)[:200]))
@@ -3256,6 +3399,10 @@ from routes.settings_outline import router as _r_settings_outline
 from routes.keys_config import router as _r_keys_config
 app.include_router(_r_settings_outline)
 app.include_router(_r_keys_config)
+from routes.author_tools import router as _r_author_tools
+app.include_router(_r_author_tools)
+from routes.plugins import router as _r_plugins
+app.include_router(_r_plugins)
 
 app.mount("/", StaticFiles(directory=str(HTML_DIR)), name="static")
 

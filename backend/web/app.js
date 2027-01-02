@@ -383,6 +383,7 @@ function customSelect(selectElOrId) {
     if (!open) {
       _csRender(sel);
       wrap.classList.add('open');
+      wrap._csOpenedAt = Date.now();
     }
   };
   wrap.querySelector('.cs-trigger').onkeydown = (e) => {
@@ -425,9 +426,20 @@ function toggleSidebar() {
   document.getElementById('overlay').classList.toggle('show');
 }
 
-function showPage(name, ev) {
+let _pageHistReady = false;
+function showPage(name, opts) {
   const target = document.getElementById('page-' + name);
   if (!target) { console.warn('未知页面：' + name); return; }
+  // 记录页面历史：Android 返回键/浏览器返回可以回到上一页，而不是直接退出 App
+  if (window.history && history.pushState) {
+    try {
+      if (!(opts && opts.fromHistory)) {
+        const st = {page: name};
+        if (!_pageHistReady) { history.replaceState(st, '', '#' + name); _pageHistReady = true; }
+        else if (!history.state || history.state.page !== name) history.pushState(st, '', '#' + name);
+      }
+    } catch (e) {}
+  }
   document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
   target.classList.add('active');
   // 切页回到顶部：避免从「我的」底部点进子页时沿用上一页滚动位置，露出大片空白
@@ -450,6 +462,12 @@ function showPage(name, ev) {
   if (name === 'me') loadMe();
   if (name === 'me-storage') loadMeStorage();
   if (name === 'me-read') applyReadSettings();
+  // 前端增量扩展点：新模块（如 plugins.js）通过 window.PomeloExt.pageHooks[name] 挂载，
+  // 不需要把新功能的逻辑继续堆进 app.js；单个扩展异常不影响页面切换。
+  try {
+    const _extHooks = (window.PomeloExt && window.PomeloExt.pageHooks && window.PomeloExt.pageHooks[name]) || [];
+    _extHooks.forEach(fn => { try { fn(); } catch (e) { console.warn('[PomeloExt]', e); } });
+  } catch (e) {}
   
   // 高亮当前导航：按 data-page 精确匹配，不依赖 event（从代码里跳转也能正确高亮）
   document.querySelectorAll('.nav-item, .bottom-nav-item').forEach(n => n.classList.remove('active'));
@@ -464,7 +482,7 @@ function showPage(name, ev) {
   if (pageTitleEl) {
     pageTitleEl.textContent = {
       chat: 'AI对话', projects: '项目列表', overview: '写作', console: '写作控制台', read: '书架',
-      characters: '人物', foreshadows: '伏笔', settings: '工具', keys: '密钥',
+      characters: '人物', foreshadows: '伏笔', settings: '工具', keys: '密钥', plugins: '插件',
       setup: '设定', optimize: '优化控制台',
       me: '我的', 'me-read': '阅读设置', 'me-storage': '存储与缓存',
       'me-feedback': '意见反馈', 'me-detail': '详情'
@@ -723,7 +741,7 @@ function chatEmptyHtml() {
       <span class="hero-halo halo-a"></span>
       <span class="hero-halo halo-b"></span>
       <span class="hero-ring"></span>
-      <img class="hero-logo" src="/logo.svg" alt="Pomelo文创">
+      <img class="hero-logo" src="/logo.png" alt="Pomelo文创">
       <span class="hero-spark spark-a"></span>
       <span class="hero-spark spark-b"></span>
       <span class="hero-spark spark-c"></span>
@@ -951,11 +969,41 @@ const TOKEN_STAGE_LABELS = {
   length_trim: '字数精简', length_expand: '字数扩写', reader: '读者打分', rewrite: '定向改写',
 };
 
+function renderCacheCostHtml(tu) {
+  if (!tu) return '<span class="hint">暂无缓存数据：写完一章后这里会显示缓存命中与费用估算。</span>';
+  const cache = tu.cache || {};
+  const cost = tu.cost || cache.cost || {};
+  const inp = Number(tu.input_tokens || 0);
+  const cached = Number(tu.cached_tokens != null ? tu.cached_tokens : (cache.cached_tokens || 0));
+  const write = Number(tu.cache_write_tokens != null ? tu.cache_write_tokens : (cache.cache_write_tokens || 0));
+  const hit = (cache.hit_rate_pct != null) ? Number(cache.hit_rate_pct) : (inp > 0 ? Math.round(cached / inp * 1000) / 10 : 0);
+  const fmt = (n) => Number(n || 0).toLocaleString('zh-CN');
+  let html = '<div>缓存读取：<b style="color:var(--accent-light)">' + fmt(cached) + '</b> token · 缓存写入：<b>' + fmt(write) + '</b> token · 命中率 <b>' + esc(hit) + '%</b></div>';
+  const providers = tu.by_provider || {};
+  const pEntries = Object.entries(providers).filter(([k, v]) => v && Number(v.calls || 0) > 0);
+  if (pEntries.length) {
+    html += '<div class="hint" style="margin-top:3px">按通道：' + pEntries.map(([k, v]) =>
+      esc(k) + ' ' + fmt(v.calls) + ' 次 / 读 ' + fmt(v.cached_tokens) + ' / 写 ' + fmt(v.cache_write_tokens)).join(' · ') + '</div>';
+  }
+  if (cost && cost.configured) {
+    const saved = Number(cost.saved || 0);
+    const savedTxt = saved >= 0 ? ('净省约 ' + saved.toFixed(4) + ' ' + (cost.currency || '元')) : ('缓存写入反而多花约 ' + Math.abs(saved).toFixed(4) + ' ' + (cost.currency || '元'));
+    html += '<div style="margin-top:4px">估算费用：<b>' + Number(cost.actual_cost || 0).toFixed(4) + ' ' + esc(cost.currency || '元') + '</b>' +
+      '（不缓存约 ' + Number(cost.base_cost || 0).toFixed(4) + ' ' + esc(cost.currency || '元') + ' · <b style="color:' + (saved >= 0 ? 'var(--accent-light)' : 'var(--orange)') + '">' + savedTxt + '</b>）</div>';
+    html += '<div class="hint" style="margin-top:2px">' + esc(cost.note || '') + '</div>';
+  } else {
+    html += '<div class="hint" style="margin-top:4px">' + esc((cost && cost.note) || '在 API 配置 → 缓存与费用估算单价里填写单价后，可估算费用与净节省。') + '</div>';
+  }
+  return html;
+}
+
 function renderTokenUsage(tu) {
   const box = document.getElementById('tokenBreakdown');
   if (!box) return;
   if (!tu) { box.innerHTML = ''; return; }
   const fmt = (n) => Number(n || 0).toLocaleString('zh-CN');
+  const ccBox = document.getElementById('cacheCostBox');
+  if (ccBox) ccBox.innerHTML = renderCacheCostHtml(tu);
   const budget = tu.budget || {};
   const live = tu.live || null;
   const maxT = Number(budget.max_tokens || 0);
@@ -1282,12 +1330,12 @@ async function loadFeedback() {
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
             <path d="M18 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zM6 4h5v8l-2.5-1.5L6 12V4z" fill="var(--accent)"/>
           </svg>
-          第${f.chapter_num}章
+          第${Number(f.chapter_num) || 0}章
         </span>
-        <span style="font-size:11px;color:var(--text-dim)">${f.time ? f.time.substring(11, 16) : ''}</span>
+        <span style="font-size:11px;color:var(--text-dim)">${esc(f.time ? String(f.time).substring(11, 16) : '')}</span>
       </div>
       <div style="font-size:13px;color:var(--text);margin-bottom:12px;line-height:1.5">
-        <textarea id="feedback_${i}" style="width:100%;min-height:60px;background:var(--bg);border:1px solid var(--border);border-radius:6px;padding:6px;color:var(--text);font-size:13px;line-height:1.5;resize:vertical">${f.feedback}</textarea>
+        <textarea id="feedback_${i}" style="width:100%;min-height:60px;background:var(--bg);border:1px solid var(--border);border-radius:6px;padding:6px;color:var(--text);font-size:13px;line-height:1.5;resize:vertical">${esc(f.feedback || '')}</textarea>
       </div>
       <div style="display:flex;gap:8px">
         <button onclick="quickModifyByIndex(${i})" style="flex:1;background:var(--accent);color:#000;border:none;border-radius:8px;padding:8px 16px;cursor:pointer;font-size:13px;font-weight:bold;display:flex;align-items:center;justify-content:center;gap:4px">
@@ -1310,9 +1358,20 @@ async function loadFeedback() {
 
 async function loadModifyLog() {
   if (!currentProject) return;
-  const r = await (await fetch('/api/get_modify_log/' + encodeURIComponent(currentProject))).json();
   const box = document.getElementById('optimizeLogBox');
   if (!box) return;
+  let r = {};
+  try {
+    const resp = await fetch('/api/get_modify_log/' + encodeURIComponent(currentProject));
+    if (resp.status === 404 || resp.status === 410) {
+      box.innerHTML = '<span class="hint">这本书已被删除</span>';
+      return;
+    }
+    r = await resp.json().catch(() => ({}));
+  } catch (e) {
+    box.innerHTML = '<span class="hint">暂时读取不到修改记录</span>';
+    return;
+  }
   const log = r.log || [];
   box.classList.toggle('empty', log.length === 0);
   if (log.length === 0) {
@@ -1382,24 +1441,28 @@ async function quickModifyByIndex(index) {
 async function clearFeedback() {
   if (!currentProject) return;
   if (!await myConfirm('确定清空所有修改建议吗？', '清空确认')) return;
-  await fetch('/api/clear_feedback/' + encodeURIComponent(currentProject), {method:'DELETE'});
-  loadFeedback();
-  toast('已清空');
+  try {
+    const resp = await fetch('/api/clear_feedback/' + encodeURIComponent(currentProject), {method:'DELETE'});
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+    loadFeedback();
+    toast('已清空');
+  } catch (e) {
+    toast('清空失败：' + (e.message || e), 'err');
+  }
 }
 
 async function deleteFeedback(index) {
-  // 删除某一条建议（简单实现：先获取全部，然后删除对应索引，再保存）
-  const r = await (await fetch('/api/get_feedback/' + encodeURIComponent(currentProject))).json();
-  if (r.feedback) {
-    r.feedback.splice(index, 1);
-    // 保存回去（简单实现：用add_feedback逐个添加，或者加一个新API）
-    // 这里先用clear_feedback + 重新添加
-    await fetch('/api/clear_feedback/' + encodeURIComponent(currentProject), {method:'DELETE'});
-    for (const f of r.feedback) {
-      await fetch('/api/add_feedback', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({project:currentProject, chapter_num:f.chapter_num, feedback:f.feedback})});
-    }
+  if (!currentProject) return;
+  try {
+    // 后端原子删除单条，不再“清空全部再逐条重加”，中断也不会把其余建议弄丢
+    const resp = await fetch('/api/feedback/' + encodeURIComponent(currentProject) + '/' + Number(index), {method:'DELETE'});
+    const r = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(r.detail || r.error || ('HTTP ' + resp.status));
     loadFeedback();
     toast('已删除');
+  } catch (e) {
+    toast('删除失败：' + (e.message || e), 'err');
+    loadFeedback();
   }
 }
 
@@ -1417,13 +1480,25 @@ async function loadLlmStatus() {
   const s = await (await fetch('/api/llm/status')).json();
   let html = `模型: ${s.model} | 间隔: ${s.min_interval}s<br>`;
   html += `Keys: ${s.total_keys}个，可用: ${s.keys.filter(k=>k.active).length}个，熔断: ${s.disabled_count}个<br>`;
-  html += s.keys.map(k => `<span style="display:inline-block;padding:2px 8px;border-radius:4px;margin:2px;background:${k.active?'rgba(0,217,163,0.2)':'rgba(255,107,107,0.2)'};color:${k.active?'var(--green)':'var(--red)'}">#${k.idx+1} ${k.active?'在用':'熔断'}</span>`).join('');
+  html += s.keys.map(k => `<span style="display:inline-block;padding:2px 8px;border-radius:4px;margin:2px;background:${k.active?'rgba(0,217,163,0.2)':'rgba(255,107,107,0.2)'};color:${k.active?'var(--green)':'var(--red)'}">#${k.idx+1} ${k.active?'在用':'熔断'}${k.provider ? ' · ' + k.provider : ''}</span>`).join('');
   document.getElementById('llmStatus').innerHTML = html;
 }
 
 function loadConsole() {
   if (!currentProject) return;
   loadFeedback();
+  loadTruthDiff();
+  loadChapterReport();
+  // 切换项目时清空“章号/时点”这类数值输入，避免把上一本书的章号带过来
+  ['reportChapter', 'branchChapter', 'knowledgeBefore'].forEach(function(id) {
+    const el = document.getElementById(id);
+    if (el && el.dataset.project !== currentProject) {
+      el.value = '';
+      el.dataset.project = currentProject;
+    }
+  });
+  loadKnowledgeLedger();
+  loadBranches();
   if (window._feedbackInterval) clearInterval(window._feedbackInterval);
   window._feedbackInterval = setInterval(loadFeedback, 15000);
   const logBox = document.getElementById('logBox');
@@ -1475,6 +1550,449 @@ function loadConsole() {
       }
     })
     .catch(() => {});
+  // 连接进度事件流（后台常驻；已连接时会自动跳过）
+  initEventSource();
+}
+
+// ===== 作者信任包：提示词检查器 =====
+async function inspectPrompt() {
+  if (!currentProject) { toast('先在书架选一本书', 'err'); return; }
+  const inp = document.getElementById('promptPreviewChapter');
+  const box = document.getElementById('promptPreviewBox');
+  if (!box) return;
+  let ch = 0;
+  try { ch = parseInt((inp && inp.value) || '0', 10) || 0; } catch (e) { ch = 0; }
+  box.style.display = 'block';
+  box.innerHTML = '<div class="hint">正在装配这一章的提示词（不调用模型）…</div>';
+  try {
+    const d = await api('/api/projects/' + encodeURIComponent(currentProject) + '/prompt-preview?chapter=' + ch);
+    renderPromptPreview(d);
+  } catch (e) {
+    box.innerHTML = '<div class="hint" style="color:var(--red)">预览失败：' + esc(e.message || e) + '</div>';
+  }
+}
+
+function renderPromptPreview(d) {
+  const box = document.getElementById('promptPreviewBox');
+  if (!box) return;
+  const tk = d.tokens || {};
+  const total = Math.max(1, Number(tk.total) || 0);
+  const blocks = (d.blocks || []).map(b => {
+    const pct = Math.max(2, Math.round((Number(b.tokens) || 0) / total * 100));
+    return '<div style="margin:6px 0">' +
+      '<div style="display:flex;justify-content:space-between;gap:8px;font-size:12px"><span>' + esc(b.name) + '</span>' +
+      '<span style="color:var(--text-dim)">' + (Number(b.chars) || 0) + ' 字 · 约 ' + (Number(b.tokens) || 0) + ' token</span></div>' +
+      '<div style="height:5px;background:var(--border);border-radius:3px;overflow:hidden;margin-top:3px"><div style="height:100%;width:' + pct + '%;background:var(--accent)"></div></div>' +
+      '</div>';
+  }).join('');
+  const warns = (d.warnings || []).map(w => '<div class="hint" style="color:var(--orange);margin-top:6px">· ' + esc(w) + '</div>').join('');
+  const preStyle = 'white-space:pre-wrap;word-break:break-word;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:10px;font-size:12px;line-height:1.6;max-height:280px;overflow:auto;color:var(--text2);margin:6px 0 0';
+  box.innerHTML =
+    '<div style="padding:10px 12px;background:var(--bg);border:1px solid var(--border);border-radius:10px">' +
+      '<div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;font-size:13px">' +
+        '<b>第 ' + esc(d.chapter) + ' 章 · ' + (d.has_plan ? '已有任务单' : '尚无任务单') + '</b>' +
+        '<span style="color:var(--text-dim);font-size:12px">' + (d.model ? ('主力模型 ' + esc(d.model) + ' · ') : '') + '输入约 ' + total + ' token</span>' +
+      '</div>' +
+      '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px;font-size:12px">' +
+        '<div style="padding:8px;background:var(--card);border-radius:8px"><div style="color:var(--text-dim)">系统提示词</div><b>' + (Number(tk.system) || 0) + ' token</b></div>' +
+        '<div style="padding:8px;background:var(--card);border-radius:8px"><div style="color:var(--text-dim)">任务单+上下文</div><b>' + (Number(tk.user) || 0) + ' token</b></div>' +
+        '<div style="padding:8px;background:var(--card);border-radius:8px"><div style="color:var(--text-dim)">输出上限</div><b>' + (Number(tk.max_output) || 0) + ' token</b></div>' +
+      '</div>' +
+      '<div class="hint" style="margin-top:8px">' + esc(d.token_note || 'token 为估算值，实际以接口返回为准') + '</div>' +
+      (d.cache ? ('<div style="margin-top:8px;padding:8px 10px;background:var(--bg);border:1px solid var(--border);border-radius:8px;font-size:12px">' +
+        '<b>缓存感知</b> · ' + esc(d.cache.provider || 'openai') + ' · ' +
+        (d.cache.mode === 'explicit_breakpoint' ? '显式缓存断点' : (d.cache.mode === 'automatic_prefix' ? '自动前缀缓存' : '无缓存计费')) +
+        ' · 静态前缀约 ' + esc((d.cache.static_prefix || {}).tokens || 0) + ' token / 动态尾部约 ' + esc((d.cache.dynamic_tail || {}).tokens || 0) + ' token' +
+        '<div class="hint" style="margin-top:3px">' + esc(d.cache.note || '') + '</div></div>') : '') +
+      warns +
+      '<div style="margin-top:12px"><div style="font-size:12px;color:var(--text-dim);margin-bottom:4px">任务单 + 上下文分块（共 ' + (d.blocks || []).length + ' 块）</div>' + (blocks || '<div class="hint">没有上下文块</div>') + '</div>' +
+      '<details style="margin-top:10px"><summary style="cursor:pointer;font-size:13px">查看完整系统提示词（' + (Number(tk.system) || 0) + ' token）</summary><pre style="' + preStyle + '">' + esc(d.system || '') + '</pre></details>' +
+      '<details style="margin-top:8px"><summary style="cursor:pointer;font-size:13px">查看完整用户消息 / 任务单（' + (Number(tk.user) || 0) + ' token）</summary><pre style="' + preStyle + '">' + esc(d.user || '') + '</pre></details>' +
+    '</div>';
+}
+
+// ===== 作者信任包：设定变更回执 =====
+async function loadTruthDiff() {
+  if (!currentProject) return;
+  const box = document.getElementById('truthDiffBox');
+  if (!box) return;
+  try {
+    const r = await api('/api/projects/' + encodeURIComponent(currentProject) + '/truth/diff');
+    renderTruthDiff(r);
+  } catch (e) {
+    box.innerHTML = '<span class="hint">读取设定变更回执失败：' + esc(e.message || e) + '</span>';
+  }
+}
+
+function renderTruthDiff(r) {
+  const box = document.getElementById('truthDiffBox');
+  if (!box) return;
+  const d = r && r.diff;
+  const awaiting = !!(r && r.awaiting);
+  if (!d) {
+    box.innerHTML = '<div class="hint">还没有设定变更回执。写完一章后，这里会逐条列出本章让设定事实源新增、改写或回收了什么。</div>';
+    return;
+  }
+  const kindNames = {chapter: '章节', character: '人物', knowledge: '认知', fact: '事实', event: '事件', hook: '伏笔'};
+  const actNames = {added: '新增', changed: '变更', removed: '移除', resolved: '回收'};
+  const c = d.counts || {};
+  const items = (d.items || []).map(it => {
+    const isRemove = it.action === 'removed';
+    const isAdd = it.action === 'added' || it.action === 'resolved';
+    const color = isRemove ? 'var(--red)' : (isAdd ? 'var(--accent-light)' : 'var(--orange)');
+    const tag = (kindNames[it.type] || it.type) + '·' + (actNames[it.action] || it.action);
+    let detail = '';
+    if (it.before && it.after) detail = '<div class="hint" style="margin-top:2px">前：' + esc(it.before) + '<br>后：' + esc(it.after) + '</div>';
+    else if (it.after) detail = '<div class="hint" style="margin-top:2px">' + esc(it.after) + '</div>';
+    else if (it.before) detail = '<div class="hint" style="margin-top:2px">原：' + esc(it.before) + '</div>';
+    return '<div style="padding:7px 0;border-bottom:1px solid var(--border)">' +
+      '<div style="font-size:13px"><span style="font-size:11px;padding:1px 6px;border-radius:4px;border:1px solid ' + color + ';color:' + color + ';margin-right:6px">' + esc(tag) + '</span>' + esc(it.title) + '</div>' + detail + '</div>';
+  }).join('');
+  box.innerHTML =
+    '<div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px;font-size:13px">' +
+      '<b>第 ' + esc(d.chapter) + ' 章 · 共 ' + (Number(c.total) || 0) + ' 项变化</b>' +
+      '<span class="hint">' + esc(d.created_at || '') + (d.confirmed ? (' · 已确认 ' + esc(d.confirmed_at || '')) : '') + '</span>' +
+    '</div>' +
+    '<div class="hint" style="margin-top:6px">章节 ' + (Number(c.chapters) || 0) + ' · 人物 ' + (Number(c.characters) || 0) + ' · 认知 ' + (Number(c.knowledge) || 0) + ' · 事实 ' + (Number(c.facts) || 0) + ' · 事件 ' + (Number(c.events) || 0) + ' · 伏笔 ' + (Number(c.hooks) || 0) + '</div>' +
+    (items ? '<div style="margin-top:8px">' + items + '</div>' : '<div class="hint" style="margin-top:8px">这一章没有改变设定事实源（可能是纯过渡章）。</div>') +
+    (d.truncated ? '<div class="hint" style="margin-top:6px">变化较多，界面只显示前 80 条。</div>' : '') +
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px">' +
+      (awaiting ? '<button type="button" class="btn btn-primary" onclick="confirmTruthDiff(true)">确认无误，继续下一章</button>' : '') +
+      (!d.confirmed ? '<button type="button" class="btn btn-ghost" onclick="confirmTruthDiff(false)">标记已阅</button>' : '<span class="hint">已核对，可放心继续</span>') +
+    '</div>';
+}
+
+async function confirmTruthDiff(continueAfter) {
+  if (!currentProject) { toast('先在书架选一本书', 'err'); return; }
+  try {
+    const r = await api('/api/projects/' + encodeURIComponent(currentProject) + '/truth/confirm', {
+      method: 'POST', body: JSON.stringify({ chapter: 0, note: '' })
+    });
+    if (r && r.diff) renderTruthDiff({ diff: r.diff, awaiting: false, progress: r.progress || {} });
+    if (continueAfter) {
+      toast('已确认本章设定，继续写下一章', 'ok');
+      await startGen();
+    } else {
+      toast('已标记已阅', 'ok');
+    }
+  } catch (e) {
+    toast('确认失败：' + (e.message || e), 'err');
+  }
+}
+
+// ===== 每章生产报告 =====
+let _reportSeq = 0;
+async function loadChapterReport(chapter) {
+  if (!currentProject) return;
+  const box = document.getElementById('chapterReportBox');
+  if (!box) return;
+  const seq = ++_reportSeq;
+  const book = currentProject;
+  try {
+    let ch = Number(chapter || 0);
+    if (!ch) {
+      const cs = await api('/api/projects/' + encodeURIComponent(book) + '/chapters');
+      if (seq !== _reportSeq) return;
+      const list = (cs && cs.chapters) || [];
+      if (list.length) ch = Math.max.apply(null, list.map(c => Number(c.num) || 0));
+    }
+    if (!ch) {
+      if (seq === _reportSeq) box.innerHTML = '<div class="hint">还没有已落库章节，写完一章后这里会生成报告。</div>';
+      return;
+    }
+    const inp = document.getElementById('reportChapter');
+    if (inp && !inp.value) inp.value = ch;
+    box.innerHTML = '正在汇总第 ' + esc(ch) + ' 章生产数据…';
+    const r = await api('/api/projects/' + encodeURIComponent(book) + '/chapters/' + ch + '/report');
+    if (seq !== _reportSeq) return;
+    renderChapterReport(r);
+  } catch (e) {
+    if (seq === _reportSeq) box.innerHTML = '<span class="hint">读取生产报告失败：' + esc(e.message || e) + '</span>';
+  }
+}
+
+function renderChapterReport(r) {
+  const box = document.getElementById('chapterReportBox');
+  if (!box || !r) return;
+  const stMap = {ok: ['通过', 'var(--accent-light)'], warn: ['有提示', 'var(--orange)'], blocked: ['曾拦下', 'var(--red)']};
+  const st = stMap[r.status] || [r.status || '未知', 'var(--text2)'];
+  const meta = r.meta || {};
+  const sc = r.scores || {};
+  const acc = r.acceptance || {};
+  const tk = r.tokens || {};
+  const tr = r.truth || {};
+  const counts = tr.counts || {};
+  const diff = tr.diff;
+  const dims = (acc.dims || []).map(d =>
+    '<span style="display:inline-block;padding:2px 7px;border-radius:5px;margin:2px;border:1px solid ' +
+    (d.ok ? 'var(--accent)' : 'var(--orange)') + ';color:' + (d.ok ? 'var(--accent-light)' : 'var(--orange)') +
+    ';font-size:12px">' + (d.ok ? '✓ ' : '! ') + esc(d.label) + '：' + esc(d.value) + '</span>'
+  ).join('');
+  const stages = (tk.by_stage || []).slice(0, 6).map(x =>
+    '<span class="hint" style="margin-right:10px">' + esc(x.stage) + ' ' + (Number(x.total_tokens) || 0) + ' tok / ' + (Number(x.calls) || 0) + ' 次</span>'
+  ).join('');
+  const warns = (r.warnings || []).map(w => '<div style="padding:4px 0;color:var(--orange)">· ' + esc(w) + '</div>').join('');
+  const notes = (r.notes || []).map(w => '<div style="padding:2px 0;color:var(--text-dim)">· ' + esc(w) + '</div>').join('');
+  const truthLine = diff
+    ? ('章节 ' + (Number((diff.counts || {}).chapters) || 0) + ' · 人物 ' + (Number((diff.counts || {}).characters) || 0) +
+       ' · 认知 ' + (Number((diff.counts || {}).knowledge) || 0) + ' · 事实 ' + (Number((diff.counts || {}).facts) || 0) + ' · 事件 ' + (Number((diff.counts || {}).events) || 0) +
+       ' · 伏笔 ' + (Number((diff.counts || {}).hooks) || 0) + (diff.confirmed ? ' · 已确认' : ' · 待确认'))
+    : ('写入记录：人物 ' + (Number(counts.characters) || 0) + ' · 事件 ' + (Number(counts.events) || 0) + ' · 丢弃无证据 ' + (Number(counts.dropped) || 0) + ' 项');
+  box.innerHTML =
+    '<div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px">' +
+      '<b>第 ' + esc(r.chapter) + ' 章《' + esc(meta.title || '未命名') + '》</b>' +
+      '<span style="font-size:12px;padding:1px 7px;border-radius:5px;border:1px solid ' + st[1] + ';color:' + st[1] + '">' + esc(st[0]) + '</span>' +
+    '</div>' +
+    '<div class="hint" style="margin-top:4px">' + (Number(meta.words) || 0) + ' 字 · 审稿 ' + (sc.review == null ? '—' : esc(sc.review)) +
+      ' · 验收 ' + (Number(sc.acceptance_score) || 0) + '/' + (Number(sc.acceptance_total) || 0) +
+      (acc.pass ? '（通过）' : '（有未过项）') +
+      (sc.style == null ? '' : ' · 风格 ' + esc(sc.style)) +
+      (sc.audit == null ? '' : ' · 审计 ' + esc(sc.audit)) + '</div>' +
+    '<div style="margin-top:8px">' + (dims || '<span class="hint">没有验收分项数据</span>') + '</div>' +
+    '<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border)">' +
+      '<b>Token：</b>输入 ' + (Number(tk.input) || 0) + ' / 输出 ' + (Number(tk.output) || 0) + ' / 合计 ' + (Number(tk.total) || 0) +
+      '（' + (Number(tk.calls) || 0) + ' 次调用' + (Number(tk.estimated_calls) ? '，含估算 ' + Number(tk.estimated_calls) + ' 次' : '') + '）' +
+      ((Number(tk.cached_tokens) || Number(tk.cache_write_tokens)) ? ('<div class="hint" style="margin-top:3px">缓存读 ' + (Number(tk.cached_tokens) || 0) + ' · 缓存写 ' + (Number(tk.cache_write_tokens) || 0) + ' token · 命中率 ' + esc(((tk.cache || {}).hit_rate_pct != null) ? tk.cache.hit_rate_pct : 0) + '%' +
+        ((tk.cost && tk.cost.configured) ? (' · 估算费用 ' + Number(tk.cost.actual_cost || 0).toFixed(4) + ' ' + esc(tk.cost.currency || '元') + ' · 净省 ' + Number(tk.cost.saved || 0).toFixed(4) + ' ' + esc(tk.cost.currency || '元')) : '') + '</div>') : '') +
+      '<div style="margin-top:4px">' + (stages || '<span class="hint">没有阶段明细</span>') + '</div>' +
+    '</div>' +
+    '<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border)">' +
+      '<b>设定变更：</b>' + esc(truthLine) +
+      '<div class="hint" style="margin-top:3px">备份：' + (r.backup && r.backup.has_latest_bundle ? '已有最新进度包' : '暂无最新进度包') +
+      (r.backup && r.backup.story_latest_at ? (' · 数据库快照 ' + esc(r.backup.story_latest_at)) : '') + '</div>' +
+    '</div>' +
+    (warns ? '<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border)"><b>需要留意</b>' + warns + '</div>' : '') +
+    (notes ? '<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border)"><b>说明</b>' + notes + '</div>' : '') +
+    '<div class="hint" style="margin-top:8px">报告生成于 ' + esc(r.generated_at || '') + '，只读汇总，不影响正文。</div>';
+}
+
+// ===== 角色认知账本 =====
+let _knSeq = 0;
+async function loadKnowledgeLedger() {
+  if (!currentProject) return;
+  const box = document.getElementById('knowledgeBox');
+  if (!box) return;
+  const seq = ++_knSeq;
+  const beforeInp = document.getElementById('knowledgeBefore');
+  const before = Number((beforeInp && beforeInp.value) || 0);
+  box.innerHTML = '加载角色认知账本…';
+  try {
+    const url = '/api/projects/' + encodeURIComponent(currentProject) + '/knowledge' + (before > 0 ? ('?before_chapter=' + before) : '');
+    const r = await api(url);
+    if (seq !== _knSeq) return;
+    renderKnowledgeLedger(r);
+  } catch (e) {
+    if (seq === _knSeq) box.innerHTML = '<span class="hint">读取认知账本失败：' + esc(e.message || e) + '</span>';
+  }
+}
+
+function renderKnowledgeLedger(r) {
+  const box = document.getElementById('knowledgeBox');
+  if (!box) return;
+  const groups = (r && r.grouped) || [];
+  if (!groups.length) {
+    box.innerHTML = '<div class="hint">' + ((r && r.before_chapter) ? ('截至第 ' + esc(r.before_chapter) + ' 章开始前，还没有角色认知记录。') : '还没有角色认知记录；写完一章会自动从人物状态派生，也可以在下面手动补充。') + '</div>';
+    return;
+  }
+  const head = (r && r.before_chapter)
+    ? '<div class="hint" style="margin-bottom:8px">只显示截至第 ' + esc(r.before_chapter) + ' 章开始前角色已知的信息（共 ' + (Number(r.total) || 0) + ' 条）。</div>'
+    : '<div class="hint" style="margin-bottom:8px">共 ' + (Number(r.total) || 0) + ' 条：自动条目来自每章人物状态 + 原文证据；手动条目从标注章号之后（下一章）起生效，章号留空则记在最新已写章末。</div>';
+  let html = head;
+  groups.forEach(g => {
+    html += '<div style="margin-top:10px"><b>' + esc(g.character) + '</b> <span class="hint">(' + (g.items || []).length + ')</span>';
+    (g.items || []).forEach(it => {
+      const src = it.source === 'manual' ? '手动' : '自动';
+      const kidEnc = encodeURIComponent(String(it.id || ''));
+      html += '<div style="margin-top:5px;padding:7px 8px;background:var(--bg);border:1px solid var(--border);border-radius:8px">' +
+        '<div style="color:var(--text);line-height:1.55">' + esc(it.fact || '') + '</div>' +
+        '<div class="hint" style="margin-top:3px">第 ' + esc(it.chapter) + ' 章末起已知 · ' + src +
+          (it.quote ? (' · 原文：' + esc(it.quote)) : '') +
+          (it.id ? (' <button type="button" class="btn btn-ghost" style="padding:2px 8px;font-size:12px;margin-left:6px" onclick="deleteKnowledgeEntry(\'' + kidEnc + '\')">删除</button>') : '') +
+        '</div></div>';
+    });
+    html += '</div>';
+  });
+  box.innerHTML = html;
+}
+
+async function addKnowledgeEntry() {
+  if (!currentProject) return;
+  const charInp = document.getElementById('knowledgeCharacter');
+  const factInp = document.getElementById('knowledgeFact');
+  const chInp = document.getElementById('knowledgeChapter');
+  const character = (charInp && charInp.value || '').trim();
+  const fact = (factInp && factInp.value || '').trim();
+  const chapter = Number((chInp && chInp.value) || 0);
+  if (!character) { toast('先填角色名', 'err'); return; }
+  if (!fact) { toast('先填这个角色知道了什么', 'err'); return; }
+  try {
+    await api('/api/projects/' + encodeURIComponent(currentProject) + '/knowledge', {
+      method: 'POST',
+      body: JSON.stringify({ character: character, fact: fact, chapter: chapter || 0 })
+    });
+    if (charInp) charInp.value = '';
+    if (factInp) factInp.value = '';
+    if (chInp) chInp.value = '';
+    toast('已加入角色认知账本', 'ok');
+    await loadKnowledgeLedger();
+  } catch (e) {
+    toast('添加失败：' + (e.message || e), 'err');
+  }
+}
+
+async function deleteKnowledgeEntry(kidEnc) {
+  if (!currentProject) return;
+  const kid = decodeURIComponent(String(kidEnc || ''));
+  if (!kid) return;
+  const ok = await myConfirm('删除后，之后写的章节不会再看到这条角色认知；重写该章时自动条目可能再次被识别。确定删除？', '删除角色认知');
+  if (!ok) return;
+  try {
+    await api('/api/projects/' + encodeURIComponent(currentProject) + '/knowledge/' + encodeURIComponent(kid), { method: 'DELETE' });
+    toast('已删除这条角色认知', 'ok');
+    await loadKnowledgeLedger();
+  } catch (e) {
+    toast('删除失败：' + (e.message || e), 'err');
+  }
+}
+
+// ===== 章节分支 What-if =====
+let _branchSeq = 0;
+async function loadBranches() {
+  if (!currentProject) return;
+  const box = document.getElementById('branchBox');
+  if (!box) return;
+  const seq = ++_branchSeq;
+  const inp = document.getElementById('branchChapter');
+  let ch = Number((inp && inp.value) || 0);
+  box.innerHTML = '加载分支版本…';
+  try {
+    if (!ch) {
+      const cs = await api('/api/projects/' + encodeURIComponent(currentProject) + '/chapters');
+      if (seq !== _branchSeq) return;
+      const list = (cs && cs.chapters) || [];
+      if (list.length) ch = Math.max.apply(null, list.map(c => Number(c.num) || 0));
+      if (inp && ch && !inp.value) inp.value = ch;
+    }
+    const r = await api('/api/projects/' + encodeURIComponent(currentProject) + '/branches?chapter=' + (ch || 0));
+    if (seq !== _branchSeq) return;
+    renderBranches(r, ch);
+  } catch (e) {
+    if (seq === _branchSeq) box.innerHTML = '<span class="hint">读取分支版本失败：' + esc(e.message || e) + '</span>';
+  }
+}
+
+function renderBranches(r, ch) {
+  const box = document.getElementById('branchBox');
+  if (!box) return;
+  const list = (r && r.branches) || [];
+  if (!list.length) {
+    box.innerHTML = '<div class="hint">' + (ch ? ('第 ' + esc(ch) + ' 章还没有分支版本。') : '还没有分支版本。') + '写一个 What-if 假设，生成一版对照思路吧。</div>';
+    return;
+  }
+  let html = '<div class="hint" style="margin-bottom:8px">共 ' + list.length + ' 个分支版本（只读对照，不改主线）。</div>';
+  list.forEach(b => {
+    const id = String(b.id || '');
+    const idEnc = encodeURIComponent(id);
+    const acc = b.acceptance;
+    const accTxt = acc ? (' · 验收 ' + (Number(acc.score) || 0) + '/' + (Number(acc.total) || 0) + (acc.pass ? '（通过）' : '（有未过项）')) : '';
+    html += '<div style="margin-top:8px;padding:9px 10px;background:var(--bg);border:1px solid var(--border);border-radius:8px" data-branch="' + esc(id) + '">' +
+      '<div style="display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap">' +
+        '<b style="color:var(--text)">' + esc(b.title || '未命名分支') + '</b>' +
+        (b.outdated ? '<span class="hint" style="color:var(--orange)">主线原文已变化</span>' : '') +
+      '</div>' +
+      '<div class="hint" style="margin-top:3px">分支假设：' + esc(b.instruction || '') + '</div>' +
+      '<div class="hint" style="margin-top:3px">' + (Number(b.words) || 0) + ' 字 · 基于第 ' + esc(b.chapter) + ' 章主线 · ' + esc(String(b.created_at || '').replace('T', ' ')) + accTxt + '</div>' +
+      '<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap">' +
+        '<button type="button" class="btn btn-ghost" style="padding:4px 9px;font-size:12px" onclick="viewBranch(\'' + idEnc + '\',\'content\')">查看全文</button>' +
+        '<button type="button" class="btn btn-ghost" style="padding:4px 9px;font-size:12px" onclick="viewBranch(\'' + idEnc + '\',\'compare\')">与主线对照</button>' +
+        '<button type="button" class="btn btn-ghost" style="padding:4px 9px;font-size:12px" onclick="deleteBranch(\'' + idEnc + '\')">删除分支</button>' +
+      '</div>' +
+      '<div id="branchDetail_' + esc(id) + '" style="margin-top:7px"></div>' +
+    '</div>';
+  });
+  box.innerHTML = html;
+}
+
+async function generateBranch() {
+  if (!currentProject) return;
+  const ideaInp = document.getElementById('branchIdea');
+  const chInp = document.getElementById('branchChapter');
+  const box = document.getElementById('branchBox');
+  const instruction = (ideaInp && ideaInp.value || '').trim();
+  if (!instruction) { toast('先写清楚 What-if 假设', 'err'); return; }
+  try {
+    let ch = Number((chInp && chInp.value) || 0);
+    if (!ch) {
+      const cs = await api('/api/projects/' + encodeURIComponent(currentProject) + '/chapters');
+      const list = (cs && cs.chapters) || [];
+      ch = list.length ? Math.max.apply(null, list.map(c => Number(c.num) || 0)) : 0;
+      if (ch && chInp) chInp.value = ch;
+    }
+    if (!ch) { toast('还没有已落库章节，先写完一章再试分支', 'err'); return; }
+    if (box) box.innerHTML = '正在按假设写第 ' + esc(ch) + ' 章的分支版本（只写分支，不改主线）…';
+    const r = await api('/api/projects/' + encodeURIComponent(currentProject) + '/branches', {
+      method: 'POST',
+      body: JSON.stringify({ chapter: ch, instruction: instruction })
+    });
+    if (r && r.ok) {
+      if (ideaInp) ideaInp.value = '';
+      toast('分支版本已生成，主线正文和设定未改动', 'ok');
+    }
+  } catch (e) {
+    toast('生成分支失败：' + (e.message || e), 'err');
+  }
+  await loadBranches();
+}
+
+async function viewBranch(idEnc, mode) {
+  if (!currentProject) return;
+  const bid = decodeURIComponent(String(idEnc || ''));
+  const box = document.getElementById('branchDetail_' + bid);
+  if (!box) return;
+  const m = mode === 'compare' ? 'compare' : 'content';
+  if (box.dataset.open === m) { box.innerHTML = ''; box.dataset.open = ''; return; }
+  box.dataset.open = m;
+  box.innerHTML = '加载分支全文…';
+  try {
+    const r = await api('/api/projects/' + encodeURIComponent(currentProject) + '/branches/' + encodeURIComponent(bid));
+    const b = r.branch || {};
+    const main = r.mainline || {};
+    const contentHtml = '<div style="white-space:pre-wrap;line-height:1.75;color:var(--text);max-height:300px;overflow:auto;padding:8px;border:1px solid var(--border);border-radius:8px;background:var(--card)">' + esc(b.content || '') + '</div>';
+    if (m === 'compare') {
+      box.innerHTML =
+        '<div class="hint" style="margin-bottom:4px">分支版本 · ' + (Number(b.words) || 0) + ' 字' + (b.outdated ? '（主线原文在本分支创建后已改动，对照仅供参考）' : '') + '</div>' + contentHtml +
+        '<div class="hint" style="margin:10px 0 4px">当前主线第 ' + esc(main.chapter || b.chapter) + ' 章《' + esc(main.title || '') + '》· ' + (Number(main.words) || 0) + ' 字 · 分支未改动它</div>' +
+        '<div style="white-space:pre-wrap;line-height:1.75;color:var(--text2);max-height:260px;overflow:auto;padding:8px;border:1px solid var(--border);border-radius:8px;background:var(--card)">' + esc(main.content || '') + '</div>';
+    } else {
+      const acc = b.acceptance;
+      box.innerHTML =
+        '<div class="hint" style="margin-bottom:4px">' + (Number(b.words) || 0) + ' 字' + (acc ? (' · 验收 ' + (Number(acc.score) || 0) + '/' + (Number(acc.total) || 0)) : '') + ' · 只存在于分支目录</div>' +
+        contentHtml;
+    }
+  } catch (e) {
+    box.innerHTML = '<span class="hint">读取失败：' + esc(e.message || e) + '</span>';
+    box.dataset.open = '';
+  }
+}
+
+async function deleteBranch(idEnc) {
+  if (!currentProject) return;
+  const bid = decodeURIComponent(String(idEnc || ''));
+  if (!bid) return;
+  const ok = await myConfirm('确定删除这个分支版本？主线正文、设定事实源和备份都不会受任何影响。', '删除分支版本');
+  if (!ok) return;
+  try {
+    await api('/api/projects/' + encodeURIComponent(currentProject) + '/branches/' + encodeURIComponent(bid), { method: 'DELETE' });
+    toast('分支版本已删除', 'ok');
+    await loadBranches();
+  } catch (e) {
+    toast('删除失败：' + (e.message || e), 'err');
+  }
+}
+
+// 进度 EventSource：进入项目/打开控制台时确保已连接，后台常驻，切换页面不关闭
+function initEventSource() {
+  if (!currentProject || window._es) return;
   // 如果还没有 EventSource，就创建一个（一直在后台运行，切换页面不关闭）
   if (!window._es) {
     const es = new EventSource('/api/projects/' + encodeURIComponent(currentProject) + '/stream');
@@ -1506,7 +2024,29 @@ function loadConsole() {
       .catch(() => {});
     es.onmessage = function(e) {
       const data = JSON.parse(e.data);
-      if (data.done) { es.close(); window._es = null; return; }
+      if (data.done) {
+        es.close(); window._es = null;
+        // 流结束时把最终状态同步到控制台，避免暂停/报错/完成后界面还停在“正在写入”
+        const _proj = currentProject;
+        fetch('/api/projects/' + encodeURIComponent(_proj) + '/progress').then(r => r.ok ? r.json() : null).then(pr => {
+          if (!pr || _proj !== currentProject) return;
+          const doneN = Number(pr.written_chapters || 0), totalN = Number(pr.total_chapters || 0) || 100;
+          const bar = document.getElementById('progressBar');
+          if (bar) bar.style.width = Math.min(100, Math.round(doneN / Math.max(1, totalN) * 100)) + '%';
+          const txt = document.getElementById('progressText');
+          if (txt) {
+            const _awaiting = String(pr.current_step || '') === 'awaiting_truth_confirm';
+            const label = _awaiting ? '等你确认设定' : (pr.status === 'completed' ? '全书已完成' : (pr.status === 'paused' || pr.status === 'stopped' ? '已暂停' : (pr.status === 'error' ? '生成中断' : '任务已结束')));
+            txt.textContent = `${label} · 已落库 ${doneN} / ${totalN} 章`;
+          }
+          const si = document.getElementById('statusIcon');
+          if (si) si.innerHTML = pr.status === 'completed' ? '已完成' : (pr.status === 'error' ? '<span style="color:var(--red);font-size:12px">生成中断</span>' : '<span style="font-size:12px;color:var(--text-dim)">已暂停</span>');
+          renderTokenUsage(pr.token_usage);
+          if (typeof loadTruthDiff === 'function') loadTruthDiff();
+          if (typeof loadProjects === 'function') loadProjects();
+        }).catch(() => {});
+        return;
+      }
       
       // 获取 DOM 元素（先判断是否存在）
       const logBox = document.getElementById('logBox');
@@ -2953,21 +3493,22 @@ async function loadOutline() {
     // 从settings里读取完整的大纲
     const r = await (await fetch('/api/projects/' + encodeURIComponent(currentProject) + '/settings')).json();
     let html = '<div style="display:grid;grid-template-columns:1fr;gap:12px">';
-    if (r.title) html += `<div style="padding:12px;background:var(--bg);border-radius:8px;border-left:3px solid var(--accent)"><div style="font-size:12px;color:var(--text-dim)">书名</div><div style="font-size:15px;font-weight:600;margin-top:4px">${r.title}</div></div>`;
-    if (r.genre) html += `<div style="padding:12px;background:var(--bg);border-radius:8px;border-left:3px solid var(--accent)"><div style="font-size:12px;color:var(--text-dim)">题材</div><div style="font-size:15px;font-weight:600;margin-top:4px">${r.genre}</div></div>`;
-    if (r.style) html += `<div style="padding:12px;background:var(--bg);border-radius:8px;border-left:3px solid var(--accent)"><div style="font-size:12px;color:var(--text-dim)">文风</div><div style="font-size:15px;font-weight:600;margin-top:4px">${r.style}</div></div>`;
-    if (r.protagonist_name) html += `<div style="padding:12px;background:var(--bg);border-radius:8px;border-left:3px solid var(--accent)"><div style="font-size:12px;color:var(--text-dim)">主角</div><div style="font-size:15px;font-weight:600;margin-top:4px">${r.protagonist_name}</div></div>`;
-    if (r.gold_finger) html += `<div style="padding:12px;background:var(--bg);border-radius:8px;border-left:3px solid var(--accent)"><div style="font-size:12px;color:var(--text-dim)">金手指</div><div style="font-size:13px;margin-top:4px;line-height:1.6">${r.gold_finger}</div></div>`;
-    if (r.villain) html += `<div style="padding:12px;background:var(--bg);border-radius:8px;border-left:3px solid var(--accent)"><div style="font-size:12px;color:var(--text-dim)">主要反派</div><div style="font-size:13px;margin-top:4px;line-height:1.6">${r.villain}</div></div>`;
-    if (r.outline) html += `<div style="padding:12px;background:var(--bg);border-radius:8px;border-left:3px solid var(--accent)"><div style="font-size:12px;color:var(--text-dim)">总大纲</div><div style="font-size:13px;margin-top:4px;line-height:1.6">${r.outline}</div></div>`;
+    if (r.title) html += `<div style="padding:12px;background:var(--bg);border-radius:8px;border-left:3px solid var(--accent)"><div style="font-size:12px;color:var(--text-dim)">书名</div><div style="font-size:15px;font-weight:600;margin-top:4px">${esc(r.title)}</div></div>`;
+    if (r.genre) html += `<div style="padding:12px;background:var(--bg);border-radius:8px;border-left:3px solid var(--accent)"><div style="font-size:12px;color:var(--text-dim)">题材</div><div style="font-size:15px;font-weight:600;margin-top:4px">${esc(r.genre)}</div></div>`;
+    if (r.style) html += `<div style="padding:12px;background:var(--bg);border-radius:8px;border-left:3px solid var(--accent)"><div style="font-size:12px;color:var(--text-dim)">文风</div><div style="font-size:15px;font-weight:600;margin-top:4px">${esc(r.style)}</div></div>`;
+    if (r.protagonist_name) html += `<div style="padding:12px;background:var(--bg);border-radius:8px;border-left:3px solid var(--accent)"><div style="font-size:12px;color:var(--text-dim)">主角</div><div style="font-size:15px;font-weight:600;margin-top:4px">${esc(r.protagonist_name)}</div></div>`;
+    if (r.gold_finger) html += `<div style="padding:12px;background:var(--bg);border-radius:8px;border-left:3px solid var(--accent)"><div style="font-size:12px;color:var(--text-dim)">金手指</div><div style="font-size:13px;margin-top:4px;line-height:1.6">${esc(r.gold_finger)}</div></div>`;
+    if (r.villain) html += `<div style="padding:12px;background:var(--bg);border-radius:8px;border-left:3px solid var(--accent)"><div style="font-size:12px;color:var(--text-dim)">主要反派</div><div style="font-size:13px;margin-top:4px;line-height:1.6">${esc(r.villain)}</div></div>`;
+    if (r.outline) html += `<div style="padding:12px;background:var(--bg);border-radius:8px;border-left:3px solid var(--accent)"><div style="font-size:12px;color:var(--text-dim)">总大纲</div><div style="font-size:13px;margin-top:4px;line-height:1.6">${esc(r.outline)}</div></div>`;
     html += '</div>';
     // 分卷大纲：从 canon.json 的 volume_outline 字段读取
-    if (r.volume_outline) {
+    const _volText = typeof r.volume_outline === 'string' ? r.volume_outline : (r.volume_outline ? String(r.volume_outline) : '');
+    if (_volText) {
       html += `<div style="margin-top:16px;font-size:14px;font-weight:600">分卷大纲</div>`;
-      html += `<div style="margin-top:10px;padding:12px;background:var(--bg);border-radius:8px;border-left:3px solid var(--accent);white-space:pre-wrap;line-height:1.6;font-size:13px">${r.volume_outline}</div>`;
+      html += `<div style="margin-top:10px;padding:12px;background:var(--bg);border-radius:8px;border-left:3px solid var(--accent);white-space:pre-wrap;line-height:1.6;font-size:13px">${esc(r.volume_outline)}</div>`;
       
       // 从 volume_outline 文本解析出卷，用于可视化
-      const volumeLines = r.volume_outline.split('\n').filter(l => l.trim());
+      const volumeLines = _volText.split('\n').filter(l => l.trim());
       const chaptersFromVolumes = volumeLines.map((line, i) => ({
         chapter: i + 1,
         title: line.substring(0, 20),
@@ -2995,12 +3536,18 @@ async function loadChapterOutline() {
     const chs = await (await fetch('/api/projects/' + encodeURIComponent(currentProject) + '/chapters')).json();
     const writtenCount = chs.chapters ? chs.chapters.length : 0;
     
-    if (!r.chapter_outline) {
+    // 兼容历史数据/异常模型输出：非字符串的大纲先转成可读文本，绝不直接 .split 崩掉页面
+    const _co = r.chapter_outline;
+    let coText = '';
+    if (typeof _co === 'string') coText = _co;
+    else if (Array.isArray(_co)) coText = _co.map(x => (x && typeof x === 'object') ? (x.summary || x.title || x.content || '') : String(x || '')).filter(Boolean).join('\n');
+    else if (_co && typeof _co === 'object') coText = String(_co.summary || _co.text || '');
+    if (!coText.trim()) {
       box.innerHTML = '<div style="text-align:center;padding:20px;color:var(--text-dim)">还没有每章大纲，去设定页生成吧</div>';
       return;
     }
     
-    const lines = r.chapter_outline.split('\n').filter(l => l.trim());
+    const lines = coText.split('\n').filter(l => l.trim());
     let html = '';
     lines.forEach((line, i) => {
       const chNum = i + 1;
@@ -3010,7 +3557,7 @@ async function loadChapterOutline() {
       const lockIcon = isWritten ? '🔒' : '✏️';
       html += `<div style="padding:10px;background:${bg};border-radius:8px;margin-bottom:6px;border-left:3px solid ${isWritten ? 'var(--text-dim)' : 'var(--accent)'}">
         <div style="font-size:12px;color:var(--text-dim)">${lockIcon} 第${chNum}章 ${isWritten ? '(已写·锁定)' : '(未写·可编辑)'}</div>
-        <div style="font-size:13px;margin-top:4px;color:${color};line-height:1.5">${line.replace(/^第\d+章[：:]\s*/, '')}</div>
+        <div style="font-size:13px;margin-top:4px;color:${color};line-height:1.5">${esc(line.replace(/^第\d+章[：:]\s*/, ''))}</div>
       </div>`;
     });
     box.innerHTML = html;
@@ -4085,7 +4632,7 @@ async function _loadSettingsFor(proj) {
   // 每章大纲：直接从 canon 读取
   const sCo = document.getElementById('sChapterOutline');
   if (sCo) {
-    sCo.value = s.chapter_outline || '';
+    sCo.value = typeof s.chapter_outline === 'string' ? s.chapter_outline : (s.chapter_outline ? String(s.chapter_outline) : '');
   }
   // 参考小说状态与当前参考方式
   renderReference(s.reference || { exists: false, mode: s.reference_mode || 'style' });
@@ -4261,14 +4808,32 @@ async function runImport() {
   if (!text) return toast('先粘贴内容');
   const out = document.getElementById('importResult');
   out.textContent = '导入中…';
-  const r = await runTask('runImport()', '导入中…', () => api('/api/import', {
-    method: 'POST',
-    body: JSON.stringify({project: currentProject, title: document.getElementById('sTitle').value, content: text})
-  }));
+  let cancelled = false;
+  const r = await runTask('runImport()', '导入中…', async () => {
+    const payload = {project: currentProject, title: document.getElementById('sTitle').value, content: text};
+    try {
+      return await api('/api/import', { method: 'POST', body: JSON.stringify(payload) });
+    } catch (e) {
+      if (e && e.status === 409) {
+        const ok = await uiConfirm(e.message + '\n\n确认后会按章节号覆盖同名旧章节，其余章节保留。', {
+          title: '这本书已经有正文', okText: '覆盖导入', cancelText: '取消', danger: true
+        });
+        if (!ok) { cancelled = true; return null; }
+        return await api('/api/import', { method: 'POST', body: JSON.stringify(Object.assign({}, payload, {force: true})) });
+      }
+      throw e;
+    }
+  });
+  if (cancelled) { out.textContent = '已取消导入'; return; }
   if (!r) { out.textContent = '导入失败，请重试'; return; }
   const n = r.imported_chapters || 0;
   out.textContent = n ? _importDoneText(r, n) : '没识别到章节，确认正文里有「第1章」这样的标题';
-  if (n) { toast('导入完成：' + n + ' 章'); document.getElementById('importText').value = ''; loadProjects(); }
+  if (n) {
+    toast('导入完成：' + n + ' 章');
+    document.getElementById('importText').value = '';
+    loadProjects();
+    if (r.project === currentProject && typeof loadSettings === 'function') loadSettings();
+  }
 }
 async function uploadFile() {
   const f = document.getElementById('importFile').files[0];
@@ -4278,14 +4843,30 @@ async function uploadFile() {
   if (f.size > MAX) { out.textContent = '文件超过 30MB，先切成几份再传'; return; }
   out.textContent = `上传中…（${(f.size / 1024 / 1024).toFixed(1)}MB）`;
   const fd = new FormData();
-  fd.append('project', currentProject);
   fd.append('file', f);
+  const url = '/api/import-file?project=' + encodeURIComponent(currentProject || '');
+  const send = async (force) => {
+    const resp = await fetch(url + (force ? '&force=true' : ''), {method: 'POST', body: fd});
+    const data = await resp.json().catch(() => ({}));
+    return {resp, data};
+  };
   try {
-    const resp = await fetch('/api/import-file', {method: 'POST', body: fd});
-    const r = await resp.json().catch(() => ({}));
-    if (!resp.ok) throw new Error(r.detail || r.error || ('HTTP ' + resp.status));
-    out.textContent = r.error ? ('导入失败：' + r.error) : _importDoneText(r, r.imported_chapters || 0);
-    if (!r.error) { toast('文件导入完成'); loadProjects(); }
+    let {resp, data} = await send(false);
+    if (resp.status === 409) {
+      const ok = await uiConfirm((data.detail || data.error || '这本书已经有正文。') + '\n\n确认后会按章节号覆盖同名旧章节，其余章节保留。', {
+        title: '这本书已经有正文', okText: '覆盖导入', cancelText: '取消', danger: true
+      });
+      if (!ok) { out.textContent = '已取消导入'; return; }
+      ({resp, data} = await send(true));
+    }
+    if (!resp.ok) throw new Error(data.detail || data.error || ('HTTP ' + resp.status));
+    out.textContent = data.error ? ('导入失败：' + data.error) : _importDoneText(data, data.imported_chapters || 0);
+    if (!data.error) {
+      toast('文件导入完成');
+      document.getElementById('importFile').value = '';
+      loadProjects();
+      if (data.project === currentProject && typeof loadSettings === 'function') loadSettings();
+    }
   } catch (e) {
     out.textContent = '上传失败：' + e.message;
   }
@@ -5157,29 +5738,73 @@ async function genOutline() {
 }
 
 const KEY_SLOTS = 3;
+const PROVIDER_PRESETS = {
+  openai: { label: 'OpenAI 兼容', base: 'https://api.openai.com/v1', model: 'gpt-4o', keyRequired: true,
+    hint: '任何 OpenAI 兼容接口：DeepSeek、智谱、硅基流动、Kimi、通义等；地址 + 模型 + 密钥三样。' },
+  anthropic: { label: 'Anthropic Claude 原生', base: 'https://api.anthropic.com', model: 'claude-sonnet-4-5', keyRequired: true,
+    hint: '原生 /v1/messages；system 自动加缓存断点，缓存读/写 token 真实入账；原生失败会回落该线 OpenAI 兼容通道。' },
+  gemini: { label: 'Google Gemini 原生', base: 'https://generativelanguage.googleapis.com/v1beta', model: 'gemini-2.5-flash', keyRequired: true,
+    hint: '原生 generateContent；自动前缀缓存由服务端处理，返回 cachedContentTokenCount；原生失败会回落 OpenAI 兼容通道。' },
+  ollama: { label: 'Ollama 本地', base: 'http://127.0.0.1:11434/v1', model: 'qwen2.5:7b', keyRequired: false,
+    hint: '本机 / 局域网 Ollama；密钥可留空（默认用占位密钥）；OpenAI 兼容 /v1/chat/completions。' },
+};
+
+function providerPresetOf(n) {
+  const sel = document.getElementById('kProvider' + n);
+  const id = sel ? sel.value : 'openai';
+  return PROVIDER_PRESETS[id] || PROVIDER_PRESETS.openai;
+}
+
+function applyProviderPreset(n, fill) {
+  const p = providerPresetOf(n);
+  const b = document.getElementById('kBaseUrl' + n);
+  const m = document.getElementById('kModel' + n);
+  const a = document.getElementById('kApiKey' + n);
+  const hint = document.getElementById('kProviderHint' + n);
+  if (hint) hint.textContent = p.hint;
+  if (fill) {
+    if (b && !b.value.trim()) b.value = p.base;
+    if (m && !m.value.trim()) m.value = p.model;
+    if (b) b.placeholder = p.base;
+    if (m) m.placeholder = p.model;
+    if (a) a.placeholder = p.keyRequired ? 'sk-...' : '本地 Ollama 可留空';
+  }
+}
 
 async function loadKeys() {
   const k = await (await fetch('/api/keys')).json();
   for (let i = 1; i <= KEY_SLOTS; i++) {
+    const sel = document.getElementById('kProvider' + i);
     const b = document.getElementById('kBaseUrl' + i);
     const m = document.getElementById('kModel' + i);
     const a = document.getElementById('kApiKey' + i);
     if (!b) continue;
-    b.placeholder = k['BASE_URL' + i] ? '已配置' : '未配置';
-    m.placeholder = k['MODEL' + i] ? '已配置' : '未配置';
-    a.placeholder = k['API_KEY' + i] ? '已配置' : '未配置';
+    const prov = k['PROVIDER' + i] || 'openai';
+    if (sel) sel.value = PROVIDER_PRESETS[prov] ? prov : 'openai';
+    applyProviderPreset(i, false);
+    const preset = providerPresetOf(i);
+    b.placeholder = k['BASE_URL' + i] ? '已配置' : preset.base;
+    m.placeholder = k['MODEL' + i] ? '已配置' : preset.model;
+    a.placeholder = k['API_KEY' + i] ? '已配置' : (preset.keyRequired ? 'sk-...' : '本地 Ollama 可留空');
     paintSavedProbe(i, k['BEHAVIOR' + i]);
   }
   if (k.MAX_TOKENS) document.getElementById('kMaxTokens').value = k.MAX_TOKENS;
   if (k.TEMPERATURE) document.getElementById('kTemperature').value = k.TEMPERATURE;
+  ['PRICE_INPUT', 'PRICE_CACHED_INPUT', 'PRICE_OUTPUT'].forEach(function(kk) {
+    const map = { PRICE_INPUT: 'kPriceInput', PRICE_CACHED_INPUT: 'kPriceCachedInput', PRICE_OUTPUT: 'kPriceOutput' };
+    const el = document.getElementById(map[kk]);
+    if (el && k[kk] != null && k[kk] !== '') el.value = k[kk];
+  });
   loadKeyRoles();
 }
 
 function collectSlotPayload(n) {
+  const sel = document.getElementById('kProvider' + n);
   const b = document.getElementById('kBaseUrl' + n);
   const m = document.getElementById('kModel' + n);
   const a = document.getElementById('kApiKey' + n);
   const payload = {};
+  if (sel) payload['PROVIDER' + n] = sel.value;
   if (b && b.value.trim()) payload['BASE_URL' + n] = b.value.trim();
   if (m && m.value.trim()) payload['MODEL' + n] = m.value.trim();
   if (a && a.value.trim()) payload['API_KEY' + n] = a.value.trim();
@@ -5204,6 +5829,12 @@ async function saveKeys() {
   }
   payload.MAX_TOKENS = document.getElementById('kMaxTokens').value;
   payload.TEMPERATURE = document.getElementById('kTemperature').value;
+  const pi = document.getElementById('kPriceInput');
+  const pc = document.getElementById('kPriceCachedInput');
+  const po = document.getElementById('kPriceOutput');
+  if (pi) payload.PRICE_INPUT = pi.value;
+  if (pc) payload.PRICE_CACHED_INPUT = pc.value;
+  if (po) payload.PRICE_OUTPUT = po.value;
   try {
     await postKeys(payload);
   } catch (e) {
@@ -5465,8 +6096,10 @@ async function saveModifiedChapter() {
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({project: currentProject, chapter_num: chNum, title: '', content: newContent})
     })).json();
-    if (r.ok) toast('已保存第' + chNum + '章');
-    else toast('保存失败', 'err');
+    if (r.ok) {
+      toast(r.warning ? ('第' + chNum + '章已存文件，但写库失败：' + r.warning) : ('已保存第' + chNum + '章'), r.warning ? 'warn' : 'ok');
+      loadProjects();
+    } else toast('保存失败', 'err');
   } catch(e) {
     toast('保存失败', 'err');
   }
@@ -5919,6 +6552,14 @@ async function aiDiagnoseChapter() {
 //   });
 // });
 
+window.addEventListener('popstate', function(e) {
+  let p = (e.state && e.state.page) || '';
+  if (!p && location.hash) {
+    try { p = decodeURIComponent(location.hash.slice(1)); } catch (_) { p = ''; }
+  }
+  if (p && document.getElementById('page-' + p)) showPage(p, {fromHistory: true});
+});
+
 loadProjects();
 loadGenres();
 loadChatProjects();
@@ -6026,8 +6667,16 @@ autoCustomSelects(document);
 new MutationObserver(() => autoCustomSelects(document)).observe(document.body, { childList: true, subtree: true });
 // 点空白处收起所有下拉
 document.addEventListener('click', closeAllCustomSelects);
+// 打开下拉后的 350ms 内忽略滚动关闭：点击/聚焦可能触发浏览器自动滚动，
+// 若立刻关闭，用户（和自动化测试）会看到“点了下拉却打不开”。
+function _csCloseOnScroll() {
+  const now = Date.now();
+  document.querySelectorAll('.cs-wrap.open').forEach(w => {
+    if (now - (w._csOpenedAt || 0) > 350) w.classList.remove('open');
+  });
+}
+window.addEventListener('scroll', _csCloseOnScroll, { passive: true, capture: true });
 // 上一页/下一屏时也收起
-window.addEventListener('scroll', closeAllCustomSelects, { passive: true });
 
 // 如果有当前项目，加载重写下拉框
 if (currentProject) {
@@ -6390,6 +7039,7 @@ const TOGGLE_META = [
   ['targeted_rewrite', '定向重写', '只改没达标的那几段，不整章重来'],
   ['golden_set', '黄金集回归', '改完 prompt 用同一批考题对比，防止越改越差'],
   ['reader_review', '成品验收', '每章让模型当读者打分（开场/进展/想不想看下一章），挂了计入封顶'],
+  ['truth_confirm', '设定确认门', '每章落库后先停在设定变更回执，你确认后再继续下一章（默认关，不打断自动流水线）'],
   ['vector_rag', '向量检索', '语义记忆检索（要先建索引）'],
   ['auto_export', '自动导出', '全书写完自动导出 TXT'],
   ['prose_repair', '文风局部修复', '重复段/剧本化等文风问题只改命中段，不整章重写'],
@@ -6887,6 +7537,87 @@ async function submitMeFeedback() {
   }
 }
 
+// ===== 作者信任包：备份与一键恢复 =====
+async function loadBackupDetail() {
+  const body = document.getElementById('meDetailBody');
+  if (!body) return;
+  body.innerHTML = '<div class="me-card me-pad"><p class="me-detail-p">正在读取恢复点…</p></div>';
+  try {
+    const r = await api('/api/me/backups');
+    const groups = r.projects || [];
+    window._backupGroups = groups;
+    window._backupPoints = [];
+    let flatIdx = 0;
+    const groupHtml = groups.map((g, gi) => {
+      const pts = g.points || [];
+      const rows = pts.map(pt => {
+        const myIdx = flatIdx++;
+        window._backupPoints.push(Object.assign({}, pt, { project: g.project, title: g.title || g.project }));
+        return '<div class="me-pad" style="border-top:1px solid var(--border)">' +
+          '<div class="me-row-title" style="font-size:13px">' + esc(pt.label || pt.id) + '</div>' +
+          '<div class="me-kv"><span>备份时间</span><b>' + _meFmtTime(pt.timestamp) + '</b></div>' +
+          '<div class="me-kv"><span>包含内容</span><b>' + (Number(pt.chapters) || 0) + ' 章 · ' + _meFmtNum(pt.words || 0) + ' 字 · ' + _meFmtBytes(pt.bytes || 0) + '</b></div>' +
+          '<div class="me-kv"><span>说明</span><b style="font-weight:400;text-align:right;word-break:break-word">' + esc(pt.note || '') + '</b></div>' +
+          '<div class="me-actions" style="margin-top:8px"><button type="button" class="btn btn-ghost" onclick="restoreBackupPointByIndex(' + myIdx + ')">恢复到此快照</button></div>' +
+          '</div>';
+      }).join('');
+      return '<div class="me-card" style="margin-top:12px">' +
+        '<div class="me-pad" style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap">' +
+          '<div><div class="me-row-title">' + esc(g.title || g.project) + '</div><div class="hint">' + pts.length + ' 个可恢复快照</div></div>' +
+          '<button type="button" class="btn btn-primary" onclick="createManualBackupForIndex(' + gi + ')">立即备份</button>' +
+        '</div>' +
+        (rows || '<div class="me-pad" style="border-top:1px solid var(--border)"><p class="me-detail-p">这本书还没有恢复点，点右上角「立即备份」创建第一份。</p></div>') +
+        '</div>';
+    }).join('');
+    let html = '<div class="me-card me-pad"><div class="me-detail-h">一键备份与恢复</div>' +
+      '<p class="me-detail-p">每次写完一章都会自动保存「最新进度」快照，每 10 章另存一份归档，每天首次启动再做一份每日备份。点任意快照可一键恢复；恢复前会自动为当前状态留一份「恢复前自动备份」，恢复错了还能退回来。</p>' +
+      '<p class="me-note">恢复会覆盖那本书当前的正文、设定状态和章节计划；生成中的书需要先暂停。恢复失败或不确定时，先点「立即备份」再操作。</p></div>';
+    html += groupHtml || '<div class="me-card me-pad" style="margin-top:12px"><p class="me-detail-p">书架上还没有作品。</p></div>';
+    html += '<div class="me-card me-pad" style="margin-top:12px"><div class="me-detail-h">恢复说明</div>' +
+      '<p class="me-detail-p">完整快照同时包含正文数据库与设定状态（truth / 人物 / 章纲），恢复后两者时间点一致。旧版「story_latest.db」单库备份也会列出，恢复时会按章节正文重建设定前情。</p>' +
+      '<p class="me-note">恢复过程全部在本机完成，不会上传任何数据。</p></div>';
+    body.innerHTML = html;
+  } catch (e) {
+    body.innerHTML = '<div class="me-card me-pad"><p class="me-detail-p">读取备份列表失败：' + esc(e.message || e) + '</p></div>';
+  }
+}
+
+async function createManualBackupForIndex(gi) {
+  const g = (window._backupGroups || [])[Number(gi)];
+  if (!g || !g.project) { toast('作品不存在，请刷新列表', 'err'); return; }
+  try {
+    const r = await api('/api/projects/' + encodeURIComponent(g.project) + '/backups/create', { method: 'POST' });
+    toast('备份已创建：' + ((r.point && r.point.label) || '手动备份'), 'ok');
+    await loadBackupDetail();
+  } catch (e) {
+    toast('创建备份失败：' + (e.message || e), 'err');
+  }
+}
+
+async function restoreBackupPointByIndex(idx) {
+  const pts = window._backupPoints || [];
+  const pt = pts[Number(idx)];
+  if (!pt) { toast('恢复点不存在，请刷新列表', 'err'); return; }
+  const title = pt.title || pt.project || '';
+  const label = pt.label || pt.id;
+  const msg = '确定把《' + title + '》恢复到以下备份吗？\n\n' + label +
+    '\n时间：' + _meFmtTime(pt.timestamp) +
+    '\n包含：' + (Number(pt.chapters) || 0) + ' 章 · ' + _meFmtNum(pt.words || 0) + ' 字' +
+    '\n\n⚠️ 当前正文和设定会被这份快照覆盖。恢复前会自动保存一份「恢复前自动备份」，恢复错了还能退回来。';
+  const ok = await myConfirm(msg, '恢复备份');
+  if (!ok) return;
+  try {
+    const r = await api('/api/projects/' + encodeURIComponent(pt.project || '') + '/backups/restore', {
+      method: 'POST', body: JSON.stringify({ point_id: pt.id, confirm: true })
+    });
+    toast('已恢复：' + ((r.restored && r.restored.label) || label) + '（' + (r.chapters || 0) + ' 章），重新进入作品即可看到', 'ok');
+    await loadBackupDetail();
+    if (typeof loadProjects === 'function') { try { await loadProjects(); } catch (e) {} }
+  } catch (e) {
+    toast('恢复失败：' + (e.message || e), 'err');
+  }
+}
+
 async function openMeDetail(key) {
   const meta = {
     faq: ['常见问题', '关于生成、密钥、导出和数据'],
@@ -6960,30 +7691,7 @@ async function openMeDetail(key) {
   }
 
   if (key === 'backup') {
-    try {
-      const r = await api('/api/me/backups');
-      const list = r.backups || [];
-      let html = '<div class="me-card me-pad"><div class="me-detail-h">自动备份</div>' +
-        '<p class="me-detail-p">每本作品的备份位于作品目录的「备份」文件夹，包含 story_latest.db 与每 10 章的阶段性快照。</p></div>';
-      if (!list.length) {
-        html += '<div class="me-card me-pad" style="margin-top:12px"><p class="me-detail-p">还没有备份文件。作品生成或保存后会自动生成备份。</p></div>';
-      } else {
-        html += '<div class="me-card" style="margin-top:12px">' + list.map((b, i) =>
-          '<div class="me-pad"' + (i ? ' style="border-top:1px solid var(--border)"' : '') + '>' +
-          '<div class="me-row-title">' + esc(b.title || b.project) + '</div>' +
-          '<div class="me-kv"><span>备份文件</span><b>' + (b.files || 0) + ' 个 · ' + _meFmtBytes(b.bytes) + '</b></div>' +
-          '<div class="me-kv"><span>最近备份</span><b>' + _meFmtTime(b.latest_at) + '</b></div>' +
-          (b.latest_file ? '<div class="me-kv"><span>最新文件</span><b style="word-break:break-all">' + esc(b.latest_file) + '</b></div>' : '') +
-          '</div>'
-        ).join('') + '</div>';
-      }
-      html += '<div class="me-card me-pad" style="margin-top:12px"><div class="me-detail-h">恢复说明</div>' +
-        '<p class="me-detail-p">当前版本不提供一键恢复，避免误覆盖正在写的书。需要恢复某本书时：先关闭 App 并另外保存当前的 story.db，再把对应项目「备份/story_latest.db」复制并重命名为「story.db」，然后重新打开 App。</p>' +
-        '<p class="me-note">如果不确定怎么操作，先不要覆盖文件；可以先复制整本作品目录做一份额外备份。</p></div>';
-      body.innerHTML = html;
-    } catch (e) {
-      body.innerHTML = '<div class="me-card me-pad"><p class="me-detail-p">读取备份列表失败：' + esc(e.message) + '</p></div>';
-    }
+    await loadBackupDetail();
     return;
   }
 

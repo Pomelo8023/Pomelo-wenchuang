@@ -16,36 +16,64 @@ import diagnostics as _diag
 BRIEF_BUDGET = 4400  # 整个写作上下文的总字数上限（任务单 + 背景）
 
 
-def search_relevant(conn: sqlite3.Connection, keyword: str, limit: int = 3) -> list:
-    """FTS5 全文检索，回退 LIKE"""
-    if not keyword or len(keyword) < 2:
+def search_relevant(conn: sqlite3.Connection, keyword: str, limit: int = 3,
+                    before_chapter: int | None = None) -> list:
+    """中文二元组 FTS5 全文检索（BM25 排序），失败时回退 LIKE。
+
+    before_chapter 用于“写第 N 章/重写第 N 章”时只看第 N 章之前的正文，
+    避免把后续章节的内容检索出来造成剧透。
+    """
+    keyword = str(keyword or "").strip()
+    if len(keyword) < 2:
         return []
-    max_ch = conn.execute("SELECT MAX(chapter) m FROM chapters").fetchone()["m"] or 0
-    # 先试 FTS5
+    if before_chapter is not None:
+        upper = int(before_chapter)
+    else:
+        max_ch = conn.execute("SELECT MAX(chapter) m FROM chapters").fetchone()["m"] or 0
+        upper = int(max_ch) + 1
+    # 1) 中文二元组 FTS + BM25（数值越小越相关）
     try:
-        rows = conn.execute("""
-            SELECT chapter, title, snippet(chapters_fts, 2, '【', '】', '...', 12) as snip
-            FROM chapters_fts WHERE chapters_fts MATCH ? AND chapter < ?
-            ORDER BY chapter DESC LIMIT ?
-        """, (keyword, max_ch, limit)).fetchall()
-        if rows:
-            return [{"chapter": r["chapter"], "title": r["title"], "snippet": r["snip"]} for r in rows]
+        from database.chinese_fts import bigram_match_query
+        q = bigram_match_query(keyword)
+        if q:
+            rows = conn.execute("""
+                SELECT chapter, bm25(chapters_fts_bg) AS score
+                FROM chapters_fts_bg
+                WHERE chapters_fts_bg MATCH ? AND chapter < ?
+                ORDER BY score ASC, chapter DESC
+                LIMIT ?
+            """, (q, upper, limit)).fetchall()
+            results = []
+            for r in rows:
+                orig = conn.execute("SELECT title, content FROM chapters WHERE chapter=?",
+                                    (r["chapter"],)).fetchone()
+                if not orig:
+                    continue
+                content = orig["content"] or ""
+                idx = content.find(keyword)
+                if idx < 0:
+                    # 查询词含标点/空格时，改用第一个二元片段定位摘要
+                    frag = keyword[:2]
+                    idx = content.find(frag)
+                snippet = content[max(0, idx - 50):idx + 150] if idx >= 0 else content[:100]
+                results.append({"chapter": r["chapter"], "title": orig["title"], "snippet": snippet})
+            if results:
+                return results
     except Exception as _exc:
         _diag.swallow(__name__, _exc)
-    # 回退 LIKE
+    # 2) 回退 LIKE（短词/旧库/索引缺失）
     rows = conn.execute("""
         SELECT chapter, title, content FROM chapters
         WHERE chapter < ? AND content LIKE ?
         ORDER BY chapter DESC LIMIT ?
-    """, (max_ch, f"%{keyword}%", limit)).fetchall()
+    """, (upper, f"%{keyword}%", limit)).fetchall()
     results = []
     for r in rows:
         content = r["content"]
         idx = content.find(keyword)
-        snippet = content[max(0, idx-50):idx+150] if idx >= 0 else content[:100]
+        snippet = content[max(0, idx - 50):idx + 150] if idx >= 0 else content[:100]
         results.append({"chapter": r["chapter"], "title": r["title"], "snippet": snippet})
     return results
-
 
 def _clip(s, n: int) -> str:
     s = str(s or "").strip()
@@ -344,7 +372,7 @@ def build_task_brief(conn: sqlite3.Connection, chapter: int, total: int, beat: d
     _truth_block = ""
     try:
         from engine import truth_store as _ts
-        _truth_block = _ts.context_block(proj_dir, chapter, max_chars=620)
+        _truth_block = _ts.context_block(proj_dir, chapter, max_chars=620, focus=memory_focus)
     except Exception as _exc:
         _diag.swallow(__name__, _exc)
 
@@ -483,6 +511,32 @@ def build_task_brief(conn: sqlite3.Connection, chapter: int, total: int, beat: d
         add("\n".join(lines))
     if _truth_block:
         add(_truth_block)
+        # 12.5) 历史回扣素材：有 truth 前情块时，旧正文只用于“呼应/回收”，明确禁止覆盖当前状态。
+        # 仅从任务单/交接便条的线索里检索，并且只检索当前章之前的正文，避免剧透与噪声。
+        if beat or handoff_note:
+            cb_terms = []
+            for k in [beat.get("goal", ""), beat.get("conflict", ""),
+                      beat.get("hook_to_resolve", ""), beat.get("hook_resolve_summary", ""),
+                      (plan or {}).get("ends_at", "")]:
+                cb_terms.extend(re.findall(r"[\u4e00-\u9fa5]{2,4}", k or ""))
+            for n in (plan.get("characters") if plan else beat.get("characters")) or []:
+                if isinstance(n, str) and n:
+                    cb_terms.append(n)
+            seen_cb, cb_lines = set(), []
+            for term in cb_terms[:6]:
+                if term in seen_cb:
+                    continue
+                seen_cb.add(term)
+                for hit in search_relevant(conn, term, limit=2, before_chapter=chapter):
+                    line = f"  第{hit['chapter']}章「{term}」：…{_clip(hit['snippet'], 72)}…"
+                    if line not in cb_lines:
+                        cb_lines.append(line)
+                    if len(cb_lines) >= 3:
+                        break
+                if len(cb_lines) >= 3:
+                    break
+            if cb_lines:
+                add("【历史回扣素材（仅用于呼应前文；与已核验前情冲突时，以前情为准）】\n" + "\n".join(cb_lines))
     else:
         add(_recent_timeline_block(conn, chapter))
 
@@ -536,7 +590,7 @@ def build_task_brief(conn: sqlite3.Connection, chapter: int, total: int, beat: d
             if term in seen:
                 continue
             seen.add(term)
-            for hit in search_relevant(conn, term, limit=3):
+            for hit in search_relevant(conn, term, limit=3, before_chapter=chapter):
                 rel_lines.append(f"  第{hit['chapter']}章提到「{term}」：…{_clip(hit['snippet'], 80)}…")
         if rel_lines:
             add("【相关历史片段（保持一致）】\n" + "\n".join(rel_lines[:4]))

@@ -24,6 +24,7 @@ async def get_keys():
     # 返回完整配置，让 keys.html 能正确显示
     result = {}
     for i in range(1, 4):
+        result[f"PROVIDER{i}"] = str(keys.get(f"PROVIDER{i}") or "openai")
         for k in (f"BASE_URL{i}", f"MODEL{i}"):
             if keys.get(k):
                 result[k] = keys[k]
@@ -38,10 +39,21 @@ async def get_keys():
                                           else keys[f"BEHAVIOR{i}"])
             except Exception as _exc:
                 _diag.swallow(__name__, _exc)
-    for k in ("MAX_TOKENS", "TEMPERATURE"):
+    for k in ("MAX_TOKENS", "TEMPERATURE", "PRICE_INPUT", "PRICE_CACHED_INPUT", "PRICE_OUTPUT"):
         if keys.get(k):
             result[k] = keys[k]
     return result
+
+
+@router.get("/api/providers")
+async def list_providers():
+    """Provider 预设（前后端共用一份，避免界面占位符与适配层不一致）。"""
+    from engine import providers
+    out = []
+    for pid in providers.PROVIDERS:
+        p = providers.preset(pid)
+        out.append({"id": pid, **p})
+    return {"providers": out}
 
 
 @router.post("/api/keys")
@@ -52,45 +64,43 @@ async def save_keys(req: KeysRequest):
 
 @router.post("/api/keys/test")
 async def test_key_slot(req: dict = None):
-    """试一下某个槽位的模型通不通：返回延迟、模型名、样例输出。不写库。"""
-    import time as _t
-    import requests as _rq
-    from engine import llm
+    """试一下某个槽位的模型通不通：返回延迟、模型名、样例输出。不写库。
+
+    与正式写作共用 Provider 适配层：Anthropic / Gemini 走原生协议，OpenAI / Ollama 走兼容通道。
+    """
+    from engine import llm, providers
     slot = int((req or {}).get("slot") or 0)
     if slot < 1 or slot > 3:
         raise HTTPException(400, "槽位必须是 1~3")
     keys = crud.load_keys()
-    base_url = str(keys.get(f"BASE_URL{slot}", "") or "").rstrip("/")
-    model = keys.get(f"MODEL{slot}", "")
-    api_key = keys.get(f"API_KEY{slot}", "")
-    if not (base_url and model and api_key):
+    provider = providers.normalize_provider(keys.get(f"PROVIDER{slot}"))
+    preset = providers.preset(provider)
+    base_url = str(keys.get(f"BASE_URL{slot}", "") or "").strip().rstrip("/")
+    if not base_url and provider != "openai":
+        base_url = preset["base_url"]
+    model = str(keys.get(f"MODEL{slot}", "") or "").strip()
+    api_key = str(keys.get(f"API_KEY{slot}", "") or "").strip()
+    if provider != "ollama" and not api_key:
         raise HTTPException(404, f"槽{slot} 没配齐地址/模型/密钥")
-    extra = llm._extra_payload(base_url, llm._load_behavior(keys, slot))
-    t0 = _t.time()
-    # 真实网络请求可能跑十几秒：放到线程里等，别卡住整个事件循环
-    def _do_post():
-        return _rq.post(f"{base_url}/chat/completions",
-                        headers={"Authorization": f"Bearer {api_key}"},
-                        json={"model": model, "max_tokens": 200, "temperature": 0.7,
-                              "messages": [{"role": "user",
-                                            "content": "用一句大白话写：外卖员把汤洒了，客人骂他。只给正文。"}],
-                              **extra},
-                        timeout=(10, 120))
+    if not (base_url and model):
+        raise HTTPException(404, f"槽{slot} 没配齐地址/模型")
+    extra = llm._extra_payload(base_url, llm._load_behavior(keys, slot)) if provider in ("openai", "ollama") else {}
+    messages = [{"role": "user", "content": "用一句大白话写：外卖员把汤洒了，客人骂他。只给正文。"}]
+
+    def _do_call():
+        return providers.simple_call(provider, base_url, model, api_key, messages,
+                                     temperature=0.7, max_tokens=200, extra=extra)
+
     try:
-        r = await asyncio.to_thread(_do_post)
+        txt, _reasoning, ms = await asyncio.to_thread(_do_call)
+    except providers.ProviderHTTPError as e:
+        raise HTTPException(502, f"HTTP {e.status_code}：{str(e)[:200]}")
     except Exception as e:
-        raise HTTPException(502, f"连不上：{str(e)[:100]}")
-    ms = int((_t.time() - t0) * 1000)
-    if r.status_code != 200:
-        raise HTTPException(502, f"HTTP {r.status_code}：{r.text[:160]}")
-    try:
-        msg = (r.json()["choices"][0]["message"] or {})
-        txt = (msg.get("content") or "").strip()
-    except Exception:
-        raise HTTPException(502, f"返回格式异常：{r.text[:160]}")
-    return {"ok": bool(txt), "model": model, "ms": ms,
+        raise HTTPException(502, f"连不上：{str(e)[:120]}")
+    txt = str(txt or "").strip()
+    return {"ok": bool(txt), "model": model, "provider": provider, "ms": int(ms or 0),
             "sample": txt[:120], "empty": not txt,
-            "hint": "" if txt else "返回空正文：可能开了思考模式或 max_tokens 太小"}
+            "hint": "" if txt else "返回空正文：可能开了思考模式、max_tokens 太小或模型拒答"}
 
 
 @router.post("/api/keys/probe")

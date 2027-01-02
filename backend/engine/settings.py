@@ -26,6 +26,7 @@ DEFAULTS = {
     "targeted_rewrite": True,   # 定向重写：只改没达标的那几段，不整章重来
     "golden_set": False,         # 黄金集：改完 prompt 跑同一批考题对比分数 （按需开：改 prompt 时才跑黄金集对比）
     "reader_review": False,      # 成品验收：每章让模型当读者打分（开场/进展/想不想看下一章） （默认关：每章多 0.6–1.2 万 Token，实测只打警告不拦稿）
+    "truth_confirm": False,      # 作者确认门：每章落库后停在「设定变更回执」，作者确认后再继续下一章（默认关，不打断自动流水线）
     # ===== 局部修复开关（引擎内部按需触发，关掉则只保留整章重写/停章）=====
     "prose_repair": True,               # 重复段/剧本化等文风问题只改命中段
     "targeted_state_repair": True,      # 凭空物件/归属矛盾只改命中段

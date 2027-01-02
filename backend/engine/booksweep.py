@@ -16,7 +16,8 @@ import re
 import time
 from pathlib import Path
 
-from config import PROJECTS_DIR, get_project_db
+import config
+from config import get_project_db
 from database import crud
 from engine import canon_db
 from engine.llm import chat
@@ -25,7 +26,7 @@ MAX_ISSUES = 8
 
 
 def _state_dir(project: str) -> Path:
-    return PROJECTS_DIR / project / "story" / "state"
+    return Path(config.PROJECTS_DIR) / project / "story" / "state"
 
 
 def saved(project: str) -> dict:

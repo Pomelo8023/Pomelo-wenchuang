@@ -81,8 +81,11 @@ async def update_chapter(name: str, ch: int, req: ChapterUpdate):
 
 
 @router.post("/{name}/chapters/{ch}/fix-length")
-async def fix_chapter_length(name: str, ch: int, req: dict = None):
-    """把某一章补/删到设定字数区间（补是"接着往下写"，不重写全章）"""
+def fix_chapter_length(name: str, ch: int, req: dict = None):
+    """把某一章补/删到设定字数区间（补是"接着往下写"，不重写全章）。
+
+    用普通 def：内部要同步调用模型，放线程池执行，不能卡住整个后端事件循环。
+    """
     import json as _json
     from engine import length_guard
     from engine.llm import chat as _chat
@@ -128,10 +131,13 @@ async def fix_chapter_length(name: str, ch: int, req: dict = None):
         return {"status": "nochange", "before": before, "after": before,
                 "log": res["log"], "msg": "模型没补出字数，稍后再试"}
 
-    await update_chapter(name, ch, ChapterUpdate(title=old.get("title", ""), content=res["text"]))
-    return {"status": "ok", "before": before, "after": res["after"],
+    saved = save_chapter_both(safe_project_name(name), ch, old.get("title", ""), res["text"], with_header=True)
+    resp = {"status": "ok", "before": before, "after": res["after"],
             "fixed": res["fixed"], "range": [lo, hi], "log": res["log"],
             "prose": _prose.audit(res["text"])}
+    if saved.get("warning"):
+        resp["warning"] = saved["warning"]
+    return resp
 
 
 @router.get("/{name}/emotion-arc")
@@ -350,6 +356,12 @@ async def get_settings(name: str):
                 elif p:
                     _phase_lines.append(str(p))
             canon["phases"] = "\n".join(_phase_lines)
+        # 历史版本把“卷级大纲”dict 误写进 chapter_outline，这里兼容迁移，避免前端按字符串 split 崩掉
+        if isinstance(canon.get("chapter_outline"), dict):
+            _co_legacy = canon["chapter_outline"]
+            if isinstance(_co_legacy.get("volumes"), list) and not canon.get("volume_outline"):
+                canon["volume_outline"] = _co_legacy["volumes"]
+            canon["chapter_outline"] = _co_legacy.get("chapters") or _co_legacy.get("phases") or []
         if isinstance(canon.get("chapter_outline"), list):
             _co_lines = []
             for e in canon["chapter_outline"]:
@@ -375,33 +387,27 @@ async def get_settings(name: str):
                     elif v:
                         _vo_lines.append(str(v))
             canon["volume_outline"] = "\n".join(_vo_lines)
-        # 自动补 volume_outline 字段
-        if "volume_outline" not in canon:
+        # 自动补 volume_outline 字段；兼容 null/异常类型，保证前端拿到的始终是可 split 的字符串
+        if not isinstance(canon.get("volume_outline"), str):
             canon["volume_outline"] = ""
         result = canon
     
     # 从数据库读主观视角
     try:
-        from config import get_project_db
-        from database.crud import get_conn
-        db_path = get_project_db(name)
-        conn = get_conn(db_path)
-        pv_rows = conn.execute("""
-            SELECT chapter, saw, heard, thoughts, feelings, new_knowledge
-            FROM protagonist_views
-            ORDER BY chapter ASC
-        """).fetchall()
-        result["protagonist_view_history"] = [dict(row) for row in pv_rows]
-    except Exception as e:
+        with crud.db_session(get_project_db(name)) as conn:
+            pv_rows = conn.execute("""
+                SELECT chapter, saw, heard, thoughts, feelings, new_knowledge
+                FROM protagonist_views
+                ORDER BY chapter ASC
+            """).fetchall()
+            result["protagonist_view_history"] = [dict(row) for row in pv_rows]
+    except Exception:
         result["protagonist_view_history"] = []
     
     # 从数据库读世界观扩展
     try:
-        from config import get_project_db
-        from database.crud import get_conn
-        db_path = get_project_db(name)
-        conn = get_conn(db_path)
-        we_rows = conn.execute("SELECT ext_type, name, description, first_chapter FROM world_extensions").fetchall()
+        with crud.db_session(get_project_db(name)) as conn:
+            we_rows = conn.execute("SELECT ext_type, name, description, first_chapter FROM world_extensions").fetchall()
         world_ext = {"locations": [], "factions": [], "races": [], "items": []}
         for row in we_rows:
             ext_type = row["ext_type"]
@@ -415,11 +421,8 @@ async def get_settings(name: str):
     # 老设定里的 min/max 只作兜底，前端只填这一个框。
     fixed = 0
     try:
-        from config import get_project_db
-        from database.crud import get_conn, get_progress
-        conn = get_conn(get_project_db(name))
-        fixed = int(get_progress(conn).get("total_chapters") or 0)
-        conn.close()
+        with crud.db_session(get_project_db(name)) as conn:
+            fixed = int(crud.get_progress(conn).get("total_chapters") or 0)
     except Exception:
         fixed = 0
     if not fixed:

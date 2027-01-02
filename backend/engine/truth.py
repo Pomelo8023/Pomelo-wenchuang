@@ -19,7 +19,12 @@ class TruthFile:
 
     def _save(self, name: str, data: dict):
         f = self.dir / f"{name}.json"
-        f.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        # 原子写：写到临时文件再 replace，写设定/状态中途崩溃不会留下半截 JSON
+        try:
+            from json_io import atomic_write_json
+            atomic_write_json(f, data, indent=2)
+        except Exception:
+            f.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
     # ===== Character Matrix 人物矩阵 =====
     def get_characters(self) -> dict:

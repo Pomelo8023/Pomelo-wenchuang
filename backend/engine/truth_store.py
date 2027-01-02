@@ -98,6 +98,7 @@ def _empty() -> dict:
         "chapters": [],
         "characters": {},
         "character_history": [],
+        "knowledge": [],
         "facts": [],
         "timeline": [],
         "hooks": [],
@@ -204,11 +205,42 @@ def build_chapter_record(chapter: int, title: str, draft: str, pp: dict, *,
             continue
         hooks_resolved.append({"summary": sm[:100], "quote": q})
 
+    # 角色认知：本章哪个角色知道了/确认了什么（必须能落到原文证据）。
+    knowledge = []
+    seen_kn = set()
+
+    def _add_kn(name: str, fact: str, quote: str, src: str = "chapter"):
+        nm, ft, qt = str(name or "").strip()[:40], str(fact or "").strip()[:160], str(quote or "").strip()[:120]
+        if not nm or not ft or not qt:
+            return
+        key = (nm, _norm(ft))
+        if key in seen_kn:
+            return
+        seen_kn.add(key)
+        knowledge.append({"character": nm, "fact": ft, "quote": qt, "source": src})
+
+    for k in (pp or {}).get("knowledge") or []:
+        if not isinstance(k, dict):
+            continue
+        nm = str(k.get("character") or k.get("name") or "").strip()
+        ft = str(k.get("fact") or k.get("knowledge") or k.get("state_change") or "").strip()
+        if not nm or not ft:
+            continue
+        q = verify_quote(draft, k.get("quote") or k.get("evidence")) or best_quote(draft, ft, prefer_words=[nm])
+        if not q:
+            dropped.append(f"knowledge:{nm}")
+            continue
+        _add_kn(nm, ft, q)
+    # 兼容现有后处理后处理结果：每个角色的本章状态变化，默认视为他本章新掌握/确认的信息
+    for c in chars:
+        _add_kn(c["name"], c["state"], c["quote"])
+
     return {
         "chapter": int(chapter),
         "title": str(title or "")[:60],
         "summary": str(summary or (pp or {}).get("summary") or "")[:300],
         "characters": chars,
+        "knowledge": knowledge,
         "events": events,
         "facts": facts,
         "hooks_new": hooks_new,
@@ -245,6 +277,21 @@ def apply_record(truth: dict, rec: dict) -> dict:
                                   if int(h.get("chapter") or 0) != ch]
     truth["character_history"].extend({"chapter": ch, **c} for c in rec.get("characters") or [])
     truth["character_history"].sort(key=lambda h: (int(h.get("chapter") or 0), str(h.get("name") or "")))
+
+    # 角色认知账本：同一章重写时替换该章自动条目，保留作者手动添加（source=manual）的条目
+    old_kn = []
+    for k in truth.get("knowledge") or []:
+        if not isinstance(k, dict):
+            continue
+        if int(k.get("chapter") or 0) == ch and k.get("source") != "manual":
+            continue
+        old_kn.append(k)
+    for i, k in enumerate(rec.get("knowledge") or []):
+        item = {"chapter": ch, **k, "source": k.get("source") or "chapter"}
+        item.setdefault("id", f"k{ch}_{i + 1}")
+        old_kn.append(item)
+    old_kn.sort(key=lambda k: (int(k.get("chapter") or 0), str(k.get("character") or ""), str(k.get("id") or "")))
+    truth["knowledge"] = old_kn
 
     chars = dict(truth.get("characters") or {})
     for c in rec.get("characters") or []:
@@ -299,6 +346,7 @@ def stage_chapter(proj_dir, chapter: int, title: str, draft: str, pp: dict, *,
         "staged": True,
         "counts": {
             "characters": len(rec["characters"]),
+            "knowledge": len(rec.get("knowledge") or []),
             "events": len(rec["events"]),
             "facts": len(rec["facts"]),
             "hooks_new": len(rec["hooks_new"]),
@@ -309,13 +357,30 @@ def stage_chapter(proj_dir, chapter: int, title: str, draft: str, pp: dict, *,
     }
 
 
-def commit_staged(proj_dir) -> bool:
-    """SQLite 事务真正提交成功后调用：pending → truth.json 原子替换。"""
+def commit_staged(proj_dir, chapter: int | None = None) -> bool:
+    """SQLite 事务真正提交成功后调用：pending → truth.json 原子替换。
+
+    替换前先读出旧 truth 与新 truth 的差异，提交后落一份回执（truth_diff.json）供作者核对；
+    回执写入失败不影响 truth 提交，保持原有单一事实源链路的原子性。
+    """
     d = _state_dir(proj_dir)
     pending, final = d / PENDING_NAME, d / TRUTH_NAME
     if not pending.exists():
         return False
+    before = load(proj_dir)
+    after = None
+    try:
+        raw = json.loads(pending.read_text(encoding="utf-8"))
+        after = raw if isinstance(raw, dict) else None
+    except Exception:
+        after = None
     os.replace(pending, final)
+    if after is not None:
+        try:
+            from engine import truth_diff as _td
+            _td.record_commit(proj_dir, before, after, chapter=chapter)
+        except Exception:
+            pass
     return True
 
 
@@ -329,27 +394,229 @@ def discard_staged(proj_dir):
         pass
 
 
-def context_block(proj_dir, chapter: int, max_chars: int = 720) -> str:
-    """给写手看的“已核验前情”（按章记录 + 带证据），替代散落的旧状态块。"""
+def _bigram_set(text) -> set:
+    """用于相关度排序的轻量二元组集合（不依赖分词库）。"""
+    out = set()
+    for run in re.findall(r"[\w\u4e00-\u9fff]+", str(text or "").lower()):
+        for i in range(len(run) - 1):
+            out.add(run[i:i + 2])
+    return out
+
+
+def _focus_score(text, focus_grams: set) -> int:
+    if not focus_grams:
+        return 0
+    return len(_bigram_set(text) & focus_grams)
+
+
+def _as_of_characters(truth: dict, chapter: int) -> dict:
+    """按“第 chapter 章之前”重建人物状态：优先 character_history，旧数据回退 characters。"""
+    as_of = {}
+    for h in truth.get("character_history") or []:
+        if not isinstance(h, dict):
+            continue
+        nm = str(h.get("name") or "").strip()
+        ch = int(h.get("chapter") or 0)
+        if not nm or ch >= chapter or not h.get("state"):
+            continue
+        old = as_of.get(nm)
+        if old is None or ch >= int(old.get("chapter") or 0):
+            as_of[nm] = {"state": str(h.get("state") or ""), "quote": str(h.get("quote") or ""), "chapter": ch}
+    for nm, st in (truth.get("characters") or {}).items():
+        if nm in as_of or not isinstance(st, dict):
+            continue
+        ch = int(st.get("chapter") or 0)
+        if ch < chapter and st.get("state"):
+            as_of[nm] = {"state": str(st.get("state") or ""), "quote": str(st.get("quote") or ""), "chapter": ch}
+    return as_of
+
+
+def knowledge_as_of(truth: dict, chapter: int) -> list:
+    """返回“截至第 chapter 章开始前”各角色已知/确认的信息（按章时点过滤，不泄未来）。"""
+    chapter = int(chapter or 0)
+    out = []
+    seen = {}
+    for k in (truth or {}).get("knowledge") or []:
+        if not isinstance(k, dict):
+            continue
+        nm = str(k.get("character") or "").strip()
+        fact = str(k.get("fact") or "").strip()
+        ch = int(k.get("chapter") or 0)
+        if not nm or not fact or ch >= chapter:
+            continue
+        key = (nm, _norm(fact))
+        if key in seen:
+            continue
+        seen[key] = True
+        out.append({"id": k.get("id") or "", "character": nm, "fact": fact,
+                    "quote": str(k.get("quote") or ""), "chapter": ch,
+                    "source": str(k.get("source") or "chapter")})
+    out.sort(key=lambda x: (int(x["chapter"]), x["character"], x["fact"]))
+    return out
+
+
+def add_knowledge(proj_dir, character: str, fact: str, chapter: int = 0, quote: str = "") -> dict:
+    """作者手动补充一条角色认知；chapter 默认记在最新已写章之后（下一章可见）。"""
+    nm = str(character or "").strip()[:40]
+    ft = str(fact or "").strip()[:200]
+    if not nm:
+        raise ValueError("角色名不能为空")
+    if not ft:
+        raise ValueError("认知内容不能为空")
     truth = load(proj_dir)
-    chapters = [c for c in truth.get("chapters") or [] if int(c.get("chapter") or 0) < int(chapter or 0)]
+    ch = int(chapter or 0)
+    if ch <= 0:
+        ch = max([int(c.get("chapter") or 0) for c in truth.get("chapters") or [] if isinstance(c, dict)] or [0])
+    entry = {
+        "id": f"manual_{int(datetime.now().timestamp() * 1000)}_{len(truth.get('knowledge') or []) + 1}",
+        "character": nm,
+        "fact": ft,
+        "quote": str(quote or "").strip()[:120],
+        "chapter": ch,
+        "source": "manual",
+        "created_at": datetime.now().isoformat(timespec="seconds"),
+    }
+    kn = [k for k in truth.get("knowledge") or [] if isinstance(k, dict)]
+    kn.append(entry)
+    kn.sort(key=lambda k: (int(k.get("chapter") or 0), str(k.get("character") or ""), str(k.get("id") or "")))
+    truth["knowledge"] = kn
+    truth["updated_at"] = datetime.now().isoformat(timespec="seconds")
+    _write_json(_state_dir(proj_dir) / TRUTH_NAME, truth)
+    return entry
+
+
+def remove_knowledge(proj_dir, knowledge_id: str) -> bool:
+    """按 id 删除一条认知记录；返回是否删到了。"""
+    kid = str(knowledge_id or "").strip()
+    if not kid:
+        return False
+    truth = load(proj_dir)
+    kn = [k for k in truth.get("knowledge") or [] if isinstance(k, dict)]
+    kept = [k for k in kn if str(k.get("id") or "") != kid]
+    if len(kept) == len(kn):
+        return False
+    truth["knowledge"] = kept
+    truth["updated_at"] = datetime.now().isoformat(timespec="seconds")
+    _write_json(_state_dir(proj_dir) / TRUTH_NAME, truth)
+    return True
+
+
+def context_block(proj_dir, chapter: int, max_chars: int = 720, focus: str = "") -> str:
+    """给写手看的“已核验前情”（按章记录 + 带证据），替代散落的旧状态块。
+
+    focus：本章任务单/交接便条的线索文本。人物、伏笔、事实按与线索的相关度排序，
+    并按“截至本章之前”的时点取数，避免重写旧章时看到未来状态或未来伏笔。
+    """
+    truth = load(proj_dir)
+    chapter = int(chapter or 0)
+    chapters = [c for c in truth.get("chapters") or [] if int(c.get("chapter") or 0) < chapter]
     if not chapters:
         return ""
-    chars = truth.get("characters") or {}
-    hooks = [h for h in truth.get("hooks") or [] if h.get("status") == "active"]
+    focus_grams = _bigram_set(focus)
     lines = ["【已核验前情·单一事实源（只接住，不重写）】"]
+    used = len(lines[0]) + 1
+
+    def push(line: str) -> bool:
+        nonlocal used
+        if not line:
+            return True
+        if used + len(line) + 1 > max_chars:
+            return False
+        lines.append(line)
+        used += len(line) + 1
+        return True
+
     for c in chapters[-2:]:
         sm = str(c.get("summary") or "").strip()
         if sm:
-            lines.append(f"第{c['chapter']}章：{sm[:130]}")
-    for name, st in list(chars.items())[:6]:
-        if int(st.get("chapter") or 0) < int(chapter or 0) and st.get("state"):
-            lines.append(f"人物·{name}：{str(st['state'])[:60]}（原文：{str(st.get('quote') or '')[:32]}）")
-    for h in hooks[:4]:
-        lines.append(f"待回收·{str(h.get('summary') or '')[:50]}")
+            push(f"第{c['chapter']}章：{sm[:90]}")
+
+    # 人物：按 (是否出现在线索里, 相关度, 最近出现章) 排序，只取截至本章的状态
+    chars = _as_of_characters(truth, chapter)
+    ch_ranked = []
+    for nm, st in chars.items():
+        hit = 100 if (focus and nm in focus) else 0
+        score = hit + _focus_score(st.get("state", "") + " " + st.get("quote", ""), focus_grams)
+        ch_ranked.append(((score, int(st.get("chapter") or 0)), nm, st))
+    ch_ranked.sort(key=lambda x: (x[0][0], x[0][1]), reverse=True)
+    ch_lines = [f"人物·{nm}：{st['state'][:48]}（原文：{st.get('quote', '')[:22]}）"
+                for _, nm, st in ch_ranked]
+    ch_lines = ch_lines[:6]
+
+    # 伏笔：只看“埋设章 < 本章”且截至本章仍活跃的伏笔（已在本章及之前回收的排除）
+    hooks = []
+    for h in truth.get("hooks") or []:
+        if not isinstance(h, dict):
+            continue
+        plant = int(h.get("plant_chapter") or 0)
+        if plant >= chapter:
+            continue
+        resolved = int(h.get("resolved_chapter") or 0)
+        status = h.get("status")
+        if status == "resolved" and resolved and resolved < chapter:
+            continue
+        if status != "active" and not (resolved and resolved >= chapter):
+            continue
+        hscore = _focus_score((h.get("summary") or "") + " " + (h.get("plant_quote") or ""), focus_grams)
+        strength = {"high": 2, "medium": 1, "low": 0}.get(h.get("strength", "medium"), 1)
+        hooks.append(((hscore, strength, -plant), h))
+    hooks.sort(key=lambda x: x[0], reverse=True)
+    hook_lines = [f"待回收·{str(h.get('summary') or '')[:46]}" for _, h in hooks[:6]]
+
+    # 已核验事实：截至本章，按线索相关度 + 新近度排序
+    facts = []
+    for f in truth.get("facts") or []:
+        if not isinstance(f, dict):
+            continue
+        fch = int(f.get("chapter") or 0)
+        text = str(f.get("text") or "").strip()
+        if fch >= chapter or not text:
+            continue
+        fscore = _focus_score(text + " " + str(f.get("quote") or ""), focus_grams)
+        facts.append(((fscore, fch), f))
+    facts.sort(key=lambda x: (x[0][0], x[0][1]), reverse=True)
+    fact_lines = [f"事实·{str(f.get('text') or '')[:44]}（原文：{str(f.get('quote') or '')[:20]}）"
+                  for _, f in facts[:5]]
+
+    # 先保证每类至少有 2 条进入，再补足剩余较相关的条目
+    for group, cap in ((ch_lines, 2), (hook_lines, 2), (fact_lines, 2)):
+        for line in group[:cap]:
+            push(line)
+    for group, cap in ((ch_lines, 6), (hook_lines, 6), (fact_lines, 5)):
+        for line in group[2:cap]:
+            if not push(line):
+                break
+
+    # 角色认知边界：只注入截至本章前各角色已知/确认的信息；作为最后一块低优先级补充，
+    # 预算不够时宁可少写也不挤掉前面已核验的人物/伏笔/事实。
+    kn_all = knowledge_as_of(truth, chapter)
+    if kn_all:
+        kn_ranked = []
+        for k in kn_all:
+            hit = 30 if (focus and k["character"] in focus) else 0
+            score = hit + _focus_score(k["fact"], focus_grams)
+            kn_ranked.append(((score, int(k["chapter"] or 0)), k))
+        kn_ranked.sort(key=lambda x: x[0], reverse=True)
+        seen_kn = set()
+        kn_lines = []
+        for _, k in kn_ranked:
+            key = (k["character"], _norm(k["fact"]))
+            if key in seen_kn:
+                continue
+            seen_kn.add(key)
+            kn_lines.append(f"认知·{k['character']}（截至第{k['chapter']}章末已知）：{k['fact'][:46]}")
+            if len(kn_lines) >= 4:
+                break
+        if kn_lines:
+            header = "【角色认知边界（只可写角色已知/确认的事；未列出的秘密不要让人物说破）】"
+            # 至少能放下一行认知时才输出标题，避免只剩一个孤零零的标题
+            if used + len(header) + 1 + len(kn_lines[0]) + 1 <= max_chars:
+                push(header)
+                for line in kn_lines:
+                    if not push(line):
+                        break
     out = "\n".join(lines)
     return out if len(out) <= max_chars else out[:max_chars].rstrip() + "…"
-
 
 def _read_json(path: Path, default):
     try:
@@ -512,6 +779,12 @@ def verify_all(proj_dir, chapter_texts: dict[int, str] | None = None) -> dict:
         t = texts.get(int(f.get("chapter") or 0))
         if t is not None and _norm(f.get("quote")) not in _norm(t):
             bad.append(f"fact:{f.get('text','')[:20]}")
+    for k in truth.get("knowledge") or []:
+        if not isinstance(k, dict) or k.get("source") == "manual":
+            continue
+        t = texts.get(int(k.get("chapter") or 0))
+        if t is not None and k.get("quote") and _norm(k.get("quote")) not in _norm(t):
+            bad.append(f"knowledge:{k.get('character','')}:{str(k.get('fact',''))[:20]}")
     for c in truth.get("chapters") or []:
         for ev in truth.get("timeline") or []:
             if int(ev.get("chapter") or 0) != int(c.get("chapter") or 0):

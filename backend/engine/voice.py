@@ -16,7 +16,7 @@ import re
 import sqlite3
 from pathlib import Path
 
-from config import PROJECTS_DIR
+import config
 import diagnostics as _diag
 
 DEFAULT_BANNED = [
@@ -32,7 +32,7 @@ DEFAULT_NOTE = (
 
 
 def _state_dir(project: str) -> Path:
-    d = Path(PROJECTS_DIR) / project / "story" / "state"
+    d = Path(config.PROJECTS_DIR) / project / "story" / "state"
     d.mkdir(parents=True, exist_ok=True)
     return d
 
@@ -56,7 +56,7 @@ def _clean_paras(text: str, lo: int = 80, hi: int = 220) -> list:
 
 def _auto_samples(project: str, limit: int = 2) -> list:
     """从 review_score 最高的章节里摘段落，作为"你自己的范文" """
-    db = Path(PROJECTS_DIR) / project / "story.db"
+    db = Path(config.PROJECTS_DIR) / project / "story.db"
     if not db.exists():
         return []
     try:

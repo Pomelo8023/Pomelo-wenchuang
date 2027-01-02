@@ -58,24 +58,14 @@ def save_behavior(slot: int, behavior: dict) -> None:
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def _post(base_url: str, model: str, api_key: str, extra: dict):
-    t0 = time.time()
-    resp = requests.post(
-        f"{base_url}/chat/completions",
-        headers={"Authorization": f"Bearer {api_key}"},
-        json={"model": model,
-              "messages": [{"role": "system", "content": EXAM_SYSTEM},
-                           {"role": "user", "content": EXAM_USER}],
-              "temperature": 0.8, "max_tokens": 2000,
-              **extra},
-        timeout=(10, 180),
+def _post(base_url: str, model: str, api_key: str, extra: dict, provider: str = "openai"):
+    from engine import providers
+    msgs = [{"role": "system", "content": EXAM_SYSTEM},
+            {"role": "user", "content": EXAM_USER}]
+    content, reasoning, ms = providers.simple_call(
+        provider, base_url, model, api_key, msgs,
+        temperature=0.8, max_tokens=2000, extra=extra,
     )
-    ms = int((time.time() - t0) * 1000)
-    if resp.status_code != 200:
-        raise RuntimeError(f"HTTP {resp.status_code}：{resp.text[:160]}")
-    msg = (resp.json()["choices"][0]["message"] or {})
-    content = (msg.get("content") or "").strip()
-    reasoning = (msg.get("reasoning_content") or "").strip()
     return content, reasoning, ms
 
 
@@ -134,23 +124,28 @@ def analyze(content: str, reasoning: str, ms: int) -> dict:
 def run(slot: int, save: bool = True) -> dict:
     """给某条线路做一次入职考试，返回报告（并默认写回 BEHAVIOR{slot}）"""
     keys = llm._load_keys()
-    base_url = keys.get(f"BASE_URL{slot}", "")
-    model = keys.get(f"MODEL{slot}", "")
-    api_key = keys.get(f"API_KEY{slot}", "")
-    if not (base_url and model and api_key):
+    from engine import providers
+    provider = providers.normalize_provider(keys.get(f"PROVIDER{slot}"))
+    preset = providers.preset(provider)
+    base_url = str(keys.get(f"BASE_URL{slot}", "") or "").strip()
+    if not base_url and provider != "openai":
+        base_url = preset["base_url"]
+    model = str(keys.get(f"MODEL{slot}", "") or "").strip()
+    api_key = str(keys.get(f"API_KEY{slot}", "") or "").strip()
+    if not (base_url and model) or (provider != "ollama" and not api_key):
         return {"ok": False, "slot": slot, "error": f"第{slot}条线路没配齐 地址/模型/密钥"}
 
     behavior = _load_behavior(keys, slot)
     tried_disabled = False
     try:
         extra = {"thinking": {"type": "disabled"}} if behavior.get("disable_thinking") else {}
-        content, reasoning, ms = _post(base_url, model, api_key, extra)
+        content, reasoning, ms = _post(base_url, model, api_key, extra, provider=provider)
         report = analyze(content, reasoning, ms)
 
         # 思考吃正文：自动补考一次（带上关闭思考的参数），验证能不能救回来
         if report["flags"]["thinking_eats_output"]:
             try:
-                c2, r2, ms2 = _post(base_url, model, api_key, {"thinking": {"type": "disabled"}})
+                c2, r2, ms2 = _post(base_url, model, api_key, {"thinking": {"type": "disabled"}}, provider=provider)
                 tried_disabled = True
                 if c2:
                     report = analyze(c2, r2, ms2)
@@ -168,6 +163,7 @@ def run(slot: int, save: bool = True) -> dict:
     report.update({
         "ok": not report["flags"]["empty"],
         "slot": slot,
+        "provider": provider,
         "model": model,
         "sample": (content or "")[:240],
         "probed_at": datetime.now().strftime("%Y-%m-%d %H:%M"),

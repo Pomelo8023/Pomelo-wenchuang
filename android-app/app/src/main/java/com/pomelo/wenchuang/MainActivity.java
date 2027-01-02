@@ -168,7 +168,8 @@ public class MainActivity extends Activity {
                     }
                     return true;
                 }
-                return false;
+                // 非 http/https（file/content/intent/javascript 等）一律拦在 WebView 内，避免越权跳转
+                return true;
             }
 
             @Override

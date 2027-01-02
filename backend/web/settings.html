@@ -156,6 +156,7 @@ const TOGGLE_DEFS = [
   {key: "targeted_rewrite", label: "定向重写", type: "bool", desc: "只改没达标的那几段，不整章重来"},
   {key: "golden_set", label: "黄金集回归", type: "bool", desc: "改完 prompt 跑同一批考题对比"},
   {key: "reader_review", label: "成品验收", type: "bool", desc: "每章让模型当读者打分，挂了计入落库闸门"},
+  {key: "truth_confirm", label: "设定确认门", type: "bool", desc: "每章落库后先看设定变更回执，确认后再写下一章（默认关）"},
   {key: "deep_audit", label: "39 维深审", type: "bool", desc: "审计分偏低时自动跑 39 维体检"},
   {key: "quality_stop", label: "质量熔断", type: "bool", desc: "连续 2 章低于 5 分自动停线"},
   {key: "scenes", label: "场景拆解", type: "bool", desc: "把一章拆成3-5个场景再写"},

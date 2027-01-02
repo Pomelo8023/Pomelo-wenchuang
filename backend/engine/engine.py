@@ -69,15 +69,18 @@ def active_token_usage(project_name: str):
         "output_tokens": snap.get("output_tokens", 0),
         "total_tokens": snap.get("total_tokens", 0),
         "cached_tokens": snap.get("cached_tokens", 0),
+        "cache_write_tokens": snap.get("cache_write_tokens", 0),
         "calls": snap.get("calls", 0),
         "estimated_calls": snap.get("estimated_calls", 0),
         "by_stage": snap.get("by_stage") or {},
+        "by_provider": snap.get("by_provider") or {},
         "budget": snap.get("budget") or {},
     }
 
 
-_TOK_NUM = ("input_tokens", "output_tokens", "total_tokens", "calls", "estimated_calls", "cached_tokens", "real_calls")
-_TOK_GROUPS = ("by_role", "by_model", "by_stage")
+_TOK_NUM = ("input_tokens", "output_tokens", "total_tokens", "calls", "estimated_calls",
+            "cached_tokens", "cache_write_tokens", "real_calls")
+_TOK_GROUPS = ("by_role", "by_model", "by_stage", "by_provider")
 
 
 def _tok_delta(snap, prev):
@@ -86,11 +89,14 @@ def _tok_delta(snap, prev):
     out = {k: max(0, int(snap.get(k) or 0) - int(prev.get(k) or 0)) for k in _TOK_NUM}
     for g in _TOK_GROUPS:
         d = {}
+        fields = ["calls", "input_tokens", "output_tokens", "total_tokens"]
+        if g == "by_provider":
+            fields += ["cached_tokens", "cache_write_tokens"]
         for k, v in (snap.get(g) or {}).items():
             pv = (prev.get(g) or {}).get(k) or {}
             item = {f: max(0, int((v or {}).get(f) or 0) - int(pv.get(f) or 0))
-                    for f in ("calls", "input_tokens", "output_tokens", "total_tokens")}
-            if any(item.values()):
+                    for f in fields}
+            if any(item.get(f) for f in ("calls", "input_tokens", "output_tokens", "total_tokens")):
                 d[k] = item
         out[g] = d
     return out
@@ -100,9 +106,15 @@ def _tok_merge_detail(base, delta, snap):
     merged = dict(base or {})
     for g in _TOK_GROUPS:
         dg = {k: dict(v) for k, v in (merged.get(g) or {}).items() if isinstance(v, dict)}
+        fields = ["calls", "input_tokens", "output_tokens", "total_tokens"]
+        if g == "by_provider":
+            fields += ["cached_tokens", "cache_write_tokens"]
         for k, v in (delta.get(g) or {}).items():
-            cur = dg.setdefault(k, {"calls": 0, "input_tokens": 0, "output_tokens": 0, "total_tokens": 0})
-            for f in ("calls", "input_tokens", "output_tokens", "total_tokens"):
+            base_item = {"calls": 0, "input_tokens": 0, "output_tokens": 0, "total_tokens": 0}
+            if g == "by_provider":
+                base_item.update({"cached_tokens": 0, "cache_write_tokens": 0})
+            cur = dg.setdefault(k, base_item)
+            for f in fields:
                 cur[f] = int(cur.get(f) or 0) + int(v.get(f) or 0)
         merged[g] = dg
     for k in _TOK_NUM:
@@ -2062,7 +2074,7 @@ def run_engine(project_name: str, total_chapters: int, on_event=None, stop_event
                     # ===== 单一事实源：SQLite 事务成功后，pending 原子替换为正式 truth.json =====
                     try:
                         from engine import truth_store as _ts_commit
-                        if _ts_commit.commit_staged(proj_dir):
+                        if _ts_commit.commit_staged(proj_dir, chapter=chapter):
                             emit({"type": "step", "chapter": chapter,
                                   "msg": "单一事实源 truth.json 已提交（正文与状态同一次收尾）"})
                             # 旧展示文件不再由引擎各处直接写：统一从 truth.json 派生
@@ -2156,16 +2168,21 @@ def run_engine(project_name: str, total_chapters: int, on_event=None, stop_event
                     except Exception as e:
                         emit({"type": "warning", "chapter": chapter, "msg": f"设定集归档失败: {str(e)[:60]}"})
 
-                    # 4) 备份：每章留一份"最新"快照，每 10 章另存一份归档
+                    # 4) 备份：保留 story_latest.db，同时把 db + state 打成可一键恢复的完整快照；
+                    #    每 10 章另存一份归档（缺 state 的旧版单库备份恢复后对不上设定，故存完整包）。
                     try:
-                        backup_dir = proj_dir / "备份"
-                        backup_dir.mkdir(exist_ok=True)
-                        _snapshot_db(db_path, backup_dir / "story_latest.db")
+                        from engine import backup_store as _bkstore
+                        _bkres = _bkstore.make_chapter_backup(proj_dir, chapter, db_path=db_path)
                         if chapter % 10 == 0:
-                            backup_path = backup_dir / f"story_第{chapter}章备份.db"
-                            _snapshot_db(db_path, backup_path)
-                            emit({"type": "step", "chapter": chapter, "msg": f"自动备份完成：{backup_path.name}"})
+                            _bkpt = (_bkres or {}).get("archive") or {}
+                            emit({"type": "step", "chapter": chapter,
+                                  "msg": f"自动备份完成：{_bkpt.get('label') or ('第%d章快照' % chapter)}（数据库+设定）"})
                     except Exception as e:
+                        # 兜底仍写一份原 story_latest.db，绝不让备份异常影响正文保存
+                        try:
+                            _snapshot_db(db_path, proj_dir / "备份" / "story_latest.db")
+                        except Exception:
+                            pass
                         emit({"type": "warning", "chapter": chapter, "msg": f"自动备份失败: {e}"})
 
                     # 5) 向量索引（可选）
@@ -2204,6 +2221,30 @@ def run_engine(project_name: str, total_chapters: int, on_event=None, stop_event
                             emit({"type": "warning", "chapter": chapter,
                                   "msg": f"重写后下游巡检失败：{str(_exc_pat)[:60]}"})
 
+                    # 5.5) 本地插件：章节已落库后的只读通知（第 6 章）
+                    # 插件不参与正文/设定/评分，失败只记运行状态并 emit warning，绝不影响主线。
+                    try:
+                        from engine import plugins as _plugins
+                        _pl_runs = _plugins.fire("chapter.after_commit", {
+                            "project": project_name,
+                            "project_dir": str(proj_dir),
+                            "chapter": chapter,
+                            "title": title,
+                            "text": state["draft"],
+                            "summary": locals().get("_chapter_summary", ""),
+                            "review_score": review_score,
+                            "meta": {"word_count": len(state["draft"]), "total_chapters": int(total_chapters or 0)},
+                        })
+                        for _pr in _pl_runs:
+                            if _pr.get("ok"):
+                                emit({"type": "step", "chapter": chapter,
+                                      "msg": f"插件「{_pr.get('name')}」已完成第{chapter}章分析（不影响正文）"})
+                            else:
+                                emit({"type": "warning", "chapter": chapter,
+                                      "msg": f"插件「{_pr.get('name')}」执行失败（已隔离，不影响写作）：{str(_pr.get('error') or '')[:80]}"})
+                    except Exception as _exc_pl:
+                        _diag.swallow(__name__, _exc_pl)
+
                     # 真实 token 用量：来自本章所有 LLM 调用的 usage 累计（无 usage 的网关才按字数估算并标注）
                     _tsnap = {}
                     try:
@@ -2221,6 +2262,19 @@ def run_engine(project_name: str, total_chapters: int, on_event=None, stop_event
                           "usage": _tsnap})
                     
                     state["is_committed"] = True
+                    # 作者确认门（可选，默认关闭）：每章落库后停在「设定变更回执」，
+                    # 作者确认无误再继续下一章；不确认就停在这里，不阻塞线程也不丢稿。
+                    try:
+                        if (toggles.get("truth_confirm", False) and int(end_chapter or 0) <= 0
+                                and chapter < int(total_chapters or 0) and not stopped()):
+                            _prog.terminal_write(
+                                status="paused", current_step="awaiting_truth_confirm",
+                                last_error=f"第{chapter}章已写完并落库：请先确认本章「设定变更回执」，再点继续写下一章")
+                            emit({"type": "step", "chapter": chapter,
+                                  "msg": f"已停在设定确认门：第{chapter}章设定变了什么已生成回执，确认后点继续写下一章"})
+                            break
+                    except Exception as _exc_gate:
+                        _diag.swallow(__name__, _exc_gate)
 
                 elif action == "next_chapter":
                     break
@@ -2309,6 +2363,23 @@ def run_engine(project_name: str, total_chapters: int, on_event=None, stop_event
         _fin = _prog.finalize(_plan)
         _is_all_done = (_fin["kind"] == "all_completed")
         if _is_all_done:
+            # 全书完成钩子（第 6 章）：先跑插件再导出/收尾，失败同样隔离
+            try:
+                from engine import plugins as _plugins
+                _bk_runs = _plugins.fire("book.completed", {
+                    "project": project_name,
+                    "project_dir": str(proj_dir),
+                    "title": canon.get("title", project_name),
+                    "chapters": int(total_chapters or 0),
+                    "meta": {"chapter_count": len(_have_set)},
+                })
+                for _br in _bk_runs:
+                    if _br.get("ok"):
+                        emit({"type": "step", "msg": f"插件「{_br.get('name')}」已完成全书分析"})
+                    else:
+                        emit({"type": "warning", "msg": f"插件「{_br.get('name')}」全书钩子失败（已隔离）：{str(_br.get('error') or '')[:80]}"})
+            except Exception as _exc_bpl:
+                _diag.swallow(__name__, _exc_bpl)
             # 自动导出TXT（受开关控制；仅全书完整时自动导出，部分范围生成由用户手动导出）
             if toggles.get("auto_export", True):
                 try:

@@ -116,9 +116,22 @@ def migrate_schema(conn: sqlite3.Connection):
     except Exception as _exc:
         _diag.swallow(__name__, _exc)
     # 3) FTS5 全文索引（失败则回退 LIKE）
+    _ensure_fts_tables(conn)
+
+
+def _ensure_fts_tables(conn):
+    """建立旧版 FTS 与中文二元组 FTS；旧库首次升级时自动回填二元组索引。"""
+    conn.execute("CREATE VIRTUAL TABLE IF NOT EXISTS chapters_fts USING fts5(chapter, title, content)")
+    conn.execute("CREATE VIRTUAL TABLE IF NOT EXISTS chapters_fts_bg USING fts5(chapter UNINDEXED, body_tok)")
     try:
-        conn.execute("CREATE VIRTUAL TABLE IF NOT EXISTS chapters_fts USING fts5(chapter, title, content)")
-        conn.commit()
+        have = conn.execute("SELECT COUNT(*) FROM chapters_fts_bg").fetchone()[0]
+        chapters = conn.execute("SELECT chapter, title, content FROM chapters").fetchall()
+        if chapters and not have:
+            from database.chinese_fts import bigram_text
+            conn.executemany(
+                "INSERT INTO chapters_fts_bg (chapter, body_tok) VALUES (?, ?)",
+                [(r["chapter"], bigram_text((r["title"] or "") + "\n" + (r["content"] or ""))) for r in chapters],
+            )
     except Exception as _exc:
         _diag.swallow(__name__, _exc)
 
@@ -130,7 +143,7 @@ def init_db(db_path: str | Path):
     conn.executescript(schema.read_text(encoding="utf-8"))
     # FTS5 全文索引（失败则回退 LIKE）
     try:
-        conn.execute("CREATE VIRTUAL TABLE IF NOT EXISTS chapters_fts USING fts5(chapter, title, content)")
+        _ensure_fts_tables(conn)
     except Exception as _exc:
         _diag.swallow(__name__, _exc)
     conn.commit()
@@ -176,6 +189,10 @@ def save_chapter(conn, chapter: int, title: str, content: str, summary: str = ""
         conn.execute("DELETE FROM chapters_fts WHERE chapter=?", (chapter,))
         conn.execute("INSERT INTO chapters_fts (chapter, title, content) VALUES (?, ?, ?)",
                      (chapter, title, content))
+        conn.execute("DELETE FROM chapters_fts_bg WHERE chapter=?", (chapter,))
+        from database.chinese_fts import bigram_text
+        conn.execute("INSERT INTO chapters_fts_bg (chapter, body_tok) VALUES (?, ?)",
+                     (chapter, bigram_text((title or "") + "\n" + (content or ""))))
     except Exception as _exc:
         _diag.swallow(__name__, _exc)
     conn.commit()
@@ -509,7 +526,11 @@ def save_keys(keys: dict):
     # 如果用户直接填了 BASE_URL1 等高级字段，也保留（槽位数与 llm.MAX_SLOTS 保持一致）
     from security import validate_base_url
     current_before = load_keys()
+    _providers_ok = ("openai", "anthropic", "gemini", "ollama")
     for i in range(1, 4):
+        raw_provider = str(keys.get(f"PROVIDER{i}") or "").strip().lower()
+        if raw_provider:
+            converted[f"PROVIDER{i}"] = raw_provider if raw_provider in _providers_ok else "openai"
         # 地址变更且没有重新输入明文 Key 时拒绝，防止局域网攻击者改地址后窃取已存 Key
         raw_base = keys.get(f"BASE_URL{i}")
         raw_key = keys.get(f"API_KEY{i}")
@@ -533,6 +554,16 @@ def save_keys(keys: dict):
                 converted["MAX_TOKENS"] = str(max_tokens)
         except (TypeError, ValueError):
             pass
+    # 缓存感知：费用估算单价（元 / 百万 token），留给作者自己填，不内置厂商价格
+    for _pk in ("PRICE_INPUT", "PRICE_CACHED_INPUT", "PRICE_OUTPUT"):
+        raw_p = str(keys.get(_pk) or "").strip()
+        if raw_p:
+            try:
+                pv = float(raw_p)
+                if pv >= 0:
+                    converted[_pk] = str(pv)
+            except (TypeError, ValueError):
+                pass
     raw_temp = str(keys.get("TEMPERATURE") or "").strip()
     if raw_temp:
         try:

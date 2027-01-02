@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 
 from config import get_project_db, get_project_dir
-from engine import context, writer, style_profile, auditor, llm, voice, paragraph_lib, rewrite
+from engine import context, writer, style_profile, auditor, llm, voice, paragraph_lib, rewrite, acceptance
 from engine import beats as beat_mod
 import diagnostics as _diag
 
@@ -139,3 +139,71 @@ def run(project: str, limit: int = 3, words: int = 0) -> dict:
     data["runs"] = data["runs"][-10:]
     _path(project).write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     return {"ok": True, **result}
+
+
+def run_mock(project: str, limit: int = 1, words: int = 0) -> dict:
+    """离线 Mock 黄金集回归：不联网、不依赖 API Key，用固定样章重走黄金题。
+
+    指标只看确定性项：样章字数、成品验收是否通过及通过分项数；结果写入同一份 golden.json 的 runs，
+    带 mode=mock 标记，方便后续改 prompt/规则时对比有没有退化。
+    """
+    data = load(project)
+    items = data.get("items") or []
+    if not items:
+        build(project)
+        data = load(project)
+        items = data.get("items") or []
+    if not items:
+        return {"ok": False, "error": "黄金集为空，成品章节不足"}
+
+    from engine.mock_llm import MockLLM
+    rows = []
+    calls = 0
+    t0 = time.time()
+    with MockLLM() as mock:
+        for it in items[:max(1, int(limit))]:
+            wc = int(words or it.get("words") or 2000)
+            lo, hi = int(wc * 0.9), int(wc * 1.15)
+            row = {"chapter": it["chapter"], "ref_score": it.get("ref_score"),
+                   "ref_style": it.get("ref_style"), "words": 0,
+                   "acceptance_pass": False, "acceptance_score": 0, "acceptance_total": 0,
+                   "fails": [], "error": ""}
+            try:
+                _beat = it.get("beat") or {}
+                _vblock = (voice.prompt_block(project) + "\n" + style_profile.prompt_block(project)).strip()
+                _bblock = (beat_mod.prompt_block(_beat) + "\n" + paragraph_lib.prompt_block(project, _beat)).strip()
+                text = writer.write_chapter(
+                    it["brief"], words_per=wc, words_min=str(lo), words_max=str(hi),
+                    chapter=it["chapter"], voice_block=_vblock, beats_block=_bblock,
+                    slot=1, role="writer",
+                )
+                text = rewrite.normalize(project, text or "").get("draft") or (text or "")
+                acc = acceptance.check(text, lo, hi)
+                row.update({
+                    "words": len(text or ""),
+                    "acceptance_pass": bool(acc.get("pass")),
+                    "acceptance_score": int(acc.get("score") or 0),
+                    "acceptance_total": int(acc.get("total") or 0),
+                    "fails": [str(d.get("label") or d.get("key")) for d in (acc.get("dims") or []) if not d.get("ok")],
+                })
+            except Exception as e:
+                row["error"] = str(e)[:160]
+            rows.append(row)
+        calls = len(mock.calls)
+
+    passed = [r for r in rows if r["acceptance_pass"] and not r["error"]]
+    result = {
+        "at": time.strftime("%Y-%m-%d %H:%M"),
+        "mode": "mock",
+        "rows": rows,
+        "mock_calls": calls,
+        "avg_acceptance": round(sum((r["acceptance_score"] / max(1, r["acceptance_total"])) for r in rows) / max(1, len(rows)) * 100, 1) if rows else None,
+        "passed": len(passed),
+        "total": len(rows),
+        "secs": round(time.time() - t0, 2),
+    }
+    data = load(project)
+    data.setdefault("runs", []).append(result)
+    data["runs"] = data["runs"][-10:]
+    _path(project).write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    return {"ok": bool(rows) and len(passed) == len(rows), **result}

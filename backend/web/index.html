@@ -23,13 +23,13 @@
 <meta name="theme-color" content="#0f0f1a">
 <title>Pomelo文创</title>
 <link rel="icon" href="/favicon.ico">
-<link rel="stylesheet" href="/style.css?v=114">
+<link rel="stylesheet" href="/style.css?v=115">
 <link rel="stylesheet" href="/me.css?v=1">
 </head>
 <body>
 
 <div class="sidebar">
-  <div class="logo"><img src="/logo.svg" alt=""><span>Pomelo文创</span></div>
+  <div class="logo"><img src="/logo.png" alt=""><span>Pomelo文创</span></div>
 
   <div class="nav-scroll">
     <div class="nav-group-label">创作</div>
@@ -51,6 +51,7 @@
     <div class="nav-group-label">我的</div>
     <div class="nav-item" data-page="me" onclick="showPage('me', event)"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span>我的</div>
     <div class="nav-item" data-page="keys" onclick="showPage('keys', event)"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 2l-2 2m-7 7l5-5a4.95 4.95 0 0 0-7-7l-7 7a4.95 4.95 0 0 0 0 7 4.95 4.95 0 0 0 7 0l7-7"/></svg></span>密钥</div>
+    <div class="nav-item" data-page="plugins" onclick="showPage('plugins', event)"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 13V7a2 2 0 0 0-2-2h-4V3a2 2 0 1 0-4 0v2H6a2 2 0 0 0-2 2v4h2a2 2 0 1 1 0 4H4v4a2 2 0 0 0 2 2h4v-2a2 2 0 1 1 4 0v2h4a2 2 0 0 0 2-2v-2h-2a2 2 0 1 1 0-4h2z"/></svg></span>插件</div>
     <div class="nav-item" data-page="settings" onclick="showPage('settings', event)"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span>工具</div>
   </div>
 
@@ -65,7 +66,7 @@
   <button class="menu-btn" onclick="toggleSidebar()">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
   </button>
-  <img src="/logo.svg" alt="logo">
+  <img src="/logo.png" alt="logo">
   <span>Pomelo文创</span>
   <span id="projectNameTopbar" style="margin-left:auto;font-size:12px;color:var(--accent);font-weight:bold;max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
 </div>
@@ -83,7 +84,7 @@
             <span class="hero-halo halo-a"></span>
             <span class="hero-halo halo-b"></span>
             <span class="hero-ring"></span>
-            <img class="hero-logo" src="/logo.svg" alt="Pomelo文创">
+            <img class="hero-logo" src="/logo.png" alt="Pomelo文创">
             <span class="hero-spark spark-a"></span>
             <span class="hero-spark spark-b"></span>
             <span class="hero-spark spark-c"></span>
@@ -421,6 +422,68 @@
         <div id="etaInfo" style="font-size:12px;color:var(--text2);margin-top:4px"></div>
         <div id="tokenBreakdown" style="font-size:12px;color:var(--text2);margin-top:10px;padding-top:10px;border-top:1px solid var(--border);line-height:1.7"></div>
       </div>
+
+      <!-- 提示词检查器：只读预览本轮将发给写手的提示词与 token 估算，不调用模型 -->
+      <div class="card" id="promptPreviewCard">
+        <div class="card-title">提示词检查器</div>
+        <div class="hint">开写前先看这一章会发给写手什么：系统提示词、任务单、已核验前情各占多少 token。只读预览，不调用模型、不扣费。</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px">
+          <input id="promptPreviewChapter" type="number" min="1" max="5000" placeholder="章号（留空=下一章）" style="width:150px;padding:9px 10px;background:var(--bg);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:13px">
+          <button type="button" class="btn btn-ghost" onclick="inspectPrompt()">检查本轮提示词</button>
+        </div>
+        <div id="promptPreviewBox" style="display:none;margin-top:12px"></div>
+      </div>
+
+      <!-- 设定变更回执：每章 truth 提交后记录改了什么，可逐条核对 -->
+      <div class="card" id="truthDiffCard">
+        <div class="card-title">本章设定变更回执</div>
+        <div class="hint">每写完一章，这里会列出本章让单一事实源 truth 新增、改写或回收了什么；确认无误后可标记已阅或继续下一章。</div>
+        <div id="truthDiffBox" style="margin-top:10px;font-size:13px;color:var(--text2)">加载中…</div>
+      </div>
+
+      <div class="card" id="chapterReportCard">
+        <div class="card-title">每章生产报告</div>
+        <div class="hint">把一章的验收、审稿提示、Token 消耗、设定变更与备份汇总到一张报告里；只读本地数据，不调用模型、不扣费。</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px">
+          <input id="reportChapter" type="number" min="1" max="100000" placeholder="章号（留空=最新章）" style="width:150px;padding:9px 10px;background:var(--bg);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:13px">
+          <button type="button" class="btn btn-ghost" onclick="loadChapterReport()">查看生产报告</button>
+        </div>
+        <div id="chapterReportBox" style="margin-top:10px;font-size:13px;color:var(--text2)">加载中…</div>
+      </div>
+
+      <div class="card" id="cacheCostCard">
+        <div class="card-title">缓存命中与费用</div>
+        <div class="hint">按真实接口返回的缓存读/写 token 统计命中率；费用只在你在「密钥 → 缓存与费用估算单价」填了单价后估算，不内置厂商价格、不编造金额。</div>
+        <div id="cacheCostBox" style="margin-top:10px;font-size:13px;color:var(--text2)">加载中…</div>
+      </div>
+
+      <div class="card" id="knowledgeCard">
+        <div class="card-title">角色认知账本</div>
+        <div class="hint">记录“哪个角色在哪一章知道了什么”，只把截至本章前已知的信息交给写手，避免角色说破还没发现的秘密。每章写完后自动从本章人物状态派生，也可以手动补充；手动条目下一章起生效。</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px">
+          <input id="knowledgeCharacter" type="text" maxlength="40" placeholder="角色名，如：林砚" style="width:140px;padding:9px 10px;background:var(--bg);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:13px">
+          <input id="knowledgeFact" type="text" maxlength="200" placeholder="他/她知道了什么（可选填到第几章起）" style="flex:1;min-width:180px;padding:9px 10px;background:var(--bg);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:13px">
+          <input id="knowledgeChapter" type="number" min="0" placeholder="章号(可空)" style="width:100px;padding:9px 10px;background:var(--bg);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:13px">
+          <button type="button" class="btn btn-ghost" onclick="addKnowledgeEntry()">添加到账本</button>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px">
+          <input id="knowledgeBefore" type="number" min="1" placeholder="查看第几章开始前" style="width:150px;padding:8px 10px;background:var(--bg);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:12px">
+          <button type="button" class="btn btn-ghost" onclick="loadKnowledgeLedger()">按章时点查看</button>
+        </div>
+        <div id="knowledgeBox" style="margin-top:10px;font-size:13px;color:var(--text2)">加载中…</div>
+      </div>
+
+      <div class="card" id="branchCard">
+        <div class="card-title">章节分支 What-if</div>
+        <div class="hint">给已写好的某一章写一个“如果……会怎样”的平行版本，用来对照思路。分支单独存放，不覆盖主线正文、不改设定事实源；不满意可以删掉，不影响主线。</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px">
+          <input id="branchChapter" type="number" min="1" placeholder="章号（留空=最新章）" style="width:150px;padding:9px 10px;background:var(--bg);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:13px">
+          <textarea id="branchIdea" maxlength="500" rows="2" placeholder="What-if 假设，例如：如果林砚没有拿到旧账本，而是被掌柜先发现" style="flex:1;min-width:220px;padding:9px 10px;background:var(--bg);border:1px solid var(--border);border-radius:8px;color:var(--text);font-size:13px;resize:vertical"></textarea>
+          <button type="button" class="btn btn-ghost" onclick="generateBranch()">生成分支版本</button>
+        </div>
+        <div id="branchBox" style="margin-top:10px;font-size:13px;color:var(--text2)">加载中…</div>
+      </div>
+
       <div class="card">
         <div class="card-title">LLM 状态</div>
         <div id="llmStatus" style="font-size:13px"></div>
@@ -950,7 +1013,7 @@
       <div class="me-page">
         <section class="me-hero" aria-label="创作概览">
           <div class="me-hero-top">
-            <div class="me-avatar"><img src="/logo.svg" alt=""></div>
+            <div class="me-avatar"><img src="/logo.png" alt=""></div>
             <div class="me-hero-txt">
               <div class="me-hero-title">Pomelo文创</div>
               <div class="me-hero-sub" id="meHeroSub">本地创作工作台</div>
@@ -1182,6 +1245,14 @@
           <button class="btn btn-primary" onclick="saveKeys()">保存配置</button>
           <span class="hint">填完任意一条线可直接点该条线下面的「试一下这条线」，会自动保存这一条</span>
         </div>
+        <label>通道类型（Provider）</label>
+        <select id="kProvider1" onchange="applyProviderPreset(1, true)">
+          <option value="openai">OpenAI 兼容（原通道）</option>
+          <option value="anthropic">Anthropic Claude 原生</option>
+          <option value="gemini">Google Gemini 原生</option>
+          <option value="ollama">Ollama 本地</option>
+        </select>
+        <div class="hint" id="kProviderHint1" style="margin:4px 0 8px"></div>
         <label>API 地址（Base URL）</label>
         <input id="kBaseUrl1" type="text" placeholder="https://api.openai.com/v1">
         <label>模型名（Model）</label>
@@ -1192,6 +1263,14 @@
       </div>
       <div class="card" style="margin-top:16px">
         <div class="card-title">API 配置（备用1）</div>
+        <label>通道类型（Provider）</label>
+        <select id="kProvider2" onchange="applyProviderPreset(2, true)">
+          <option value="openai">OpenAI 兼容（原通道）</option>
+          <option value="anthropic">Anthropic Claude 原生</option>
+          <option value="gemini">Google Gemini 原生</option>
+          <option value="ollama">Ollama 本地</option>
+        </select>
+        <div class="hint" id="kProviderHint2" style="margin:4px 0 8px"></div>
         <label>API 地址（Base URL）</label>
         <input id="kBaseUrl2" type="text" placeholder="https://api.deepseek.com/v1">
         <label>模型名（Model）</label>
@@ -1202,6 +1281,14 @@
       </div>
       <div class="card" style="margin-top:16px">
         <div class="card-title">API 配置（备用2）</div>
+        <label>通道类型（Provider）</label>
+        <select id="kProvider3" onchange="applyProviderPreset(3, true)">
+          <option value="openai">OpenAI 兼容（原通道）</option>
+          <option value="anthropic">Anthropic Claude 原生</option>
+          <option value="gemini">Google Gemini 原生</option>
+          <option value="ollama">Ollama 本地</option>
+        </select>
+        <div class="hint" id="kProviderHint3" style="margin:4px 0 8px"></div>
         <label>API 地址（Base URL）</label>
         <input id="kBaseUrl3" type="text" placeholder="https://open.bigmodel.cn/api/paas/v4">
         <label>模型名（Model）</label>
@@ -1219,6 +1306,17 @@
           <button class="btn btn-primary" onclick="saveKeyRoles()">保存分工</button>
           <span id="keyRoleMsg" class="hint"></span>
         </div>
+      </div>
+      <div class="card" style="margin-top:16px">
+        <div class="card-title">缓存与费用估算单价（可选）</div>
+        <div class="hint">只用于控制台「缓存命中与费用」面板做本地估算，不会发给任何服务商。单位：元 / 百万 token；留空或 0 表示不估算金额，只显示缓存 token 与命中率。</div>
+        <label>普通输入单价（元 / 百万 token）</label>
+        <input id="kPriceInput" type="number" step="0.01" min="0" placeholder="例如 2">
+        <label>缓存读取单价（元 / 百万 token）</label>
+        <input id="kPriceCachedInput" type="number" step="0.01" min="0" placeholder="例如 0.2">
+        <label>输出单价（元 / 百万 token）</label>
+        <input id="kPriceOutput" type="number" step="0.01" min="0" placeholder="例如 8">
+        <p style="color:var(--text-dim);font-size:12px;margin-top:4px">Anthropic 的 5 分钟缓存写入按输入价 1.25 倍估算；实际账单以服务商为准。</p>
       </div>
       <div class="card" style="margin-top:16px">
         <div class="card-title">高级设置</div>
@@ -1257,6 +1355,26 @@
             <td style="padding:8px 0">Qwen/Qwen2.5-72B-Instruct</td>
           </tr>
         </table>
+      </div>
+    </div>
+
+    <!-- 插件中心页面（第 6 章：前端增量模块 plugins.js 接管渲染与交互） -->
+    <div class="page" id="page-plugins">
+      <div class="card">
+        <div class="card-title">插件中心</div>
+        <p class="plugin-intro">插件是放在本地 <code>plugins/</code> 目录里的 Python 小扩展：每章落库后只读取正文，追加自己的分析结果，不改正文、不改设定、不参与验收评分。插件默认全部停用，需手动启用；插件报错会被隔离，不影响写作主线。</p>
+        <div class="plugin-actions">
+          <button class="btn btn-ghost" onclick="loadPlugins(true)">刷新</button>
+          <button class="btn btn-ghost" onclick="installSamplePlugin(this)">安装示例插件</button>
+          <button class="btn btn-ghost" onclick="reloadPlugins(this)">重载代码</button>
+        </div>
+        <div id="pluginDirHint" class="hint" style="margin-top:8px"></div>
+        <div id="pluginListBox" style="margin-top:12px">加载中…</div>
+      </div>
+      <div class="card" id="pluginResultsCard">
+        <div class="card-title">插件运行结果</div>
+        <div class="hint">只显示当前项目里插件写下的结构化结果（例如章节统计），点击可展开原始 JSON。切换项目后回到这里会自动刷新。</div>
+        <div id="pluginResultsBox" style="margin-top:10px">加载中…</div>
       </div>
     </div>
 
@@ -1326,7 +1444,8 @@
   </div>
 </div>
 
-<script src="/app.js?v=345"></script>
+<script src="/app.js?v=347"></script>
+<script src="/plugins.js?v=1"></script>
 <!-- 手机底部4TAB -->
 <div class="bottom-nav">
   <div class="bottom-nav-item active" data-page="chat" onclick="showPage('chat',event)">

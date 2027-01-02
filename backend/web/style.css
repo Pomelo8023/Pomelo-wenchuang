@@ -1581,3 +1581,26 @@ input[type="number"] { min-height: 44px; }
   .toggle, .af-btn, .rs-btn { min-height: 44px !important; }
   .mobile-brand { height: 56px; min-height: 56px; padding: 0 14px; align-items: center; }
 }
+
+/* 13.x 插件中心（第 6 章，逻辑在 plugins.js，样式集中放这里） */
+.plugin-intro { color: var(--text-dim); font-size: 12.5px; line-height: 1.7; margin-bottom: 10px; }
+.plugin-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.plugin-item { border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; margin-bottom: 10px; background: rgba(0,0,0,0.12); }
+.plugin-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.plugin-name { font-weight: 700; color: var(--text); font-size: 14px; }
+.plugin-ver { color: var(--text-dim); font-size: 12px; }
+.plugin-pill { display: inline-block; font-size: 11px; line-height: 1; padding: 4px 8px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-dim); }
+.plugin-pill-on { color: var(--accent-light); border-color: rgba(138,174,60,0.55); background: rgba(138,174,60,0.14); }
+.plugin-pill-err { color: #ff8b8b; border-color: rgba(255,107,107,0.5); background: rgba(255,107,107,0.1); }
+.plugin-desc { color: var(--text2); font-size: 12.5px; line-height: 1.65; margin-top: 6px; }
+.plugin-meta { color: var(--text-dim); font-size: 11.5px; margin-top: 6px; word-break: break-word; }
+.plugin-meta code { font-size: 11px; padding: 1px 5px; border-radius: 4px; background: rgba(255,255,255,0.06); color: var(--text2); }
+.plugin-row-actions { margin-top: 8px; display: flex; gap: 8px; flex-wrap: wrap; }
+.plugin-result { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-bottom: 8px; background: rgba(0,0,0,0.12); }
+.plugin-result-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; font-size: 13px; }
+.plugin-result-summary { color: var(--text2); font-size: 12.5px; margin-top: 4px; line-height: 1.6; }
+.plugin-metrics { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.plugin-metric { font-size: 11.5px; color: var(--text2); border: 1px solid var(--border); border-radius: 6px; padding: 3px 7px; }
+.plugin-raw { white-space: pre-wrap; word-break: break-word; font-size: 11.5px; color: var(--text-dim); background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 8px; margin-top: 6px; max-height: 260px; overflow: auto; }
+details.plugin-details { margin-top: 6px; }
+details.plugin-details summary { cursor: pointer; color: var(--text-dim); font-size: 12px; }
