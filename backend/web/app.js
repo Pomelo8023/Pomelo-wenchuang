@@ -430,6 +430,10 @@ function showPage(name, ev) {
   if (!target) { console.warn('未知页面：' + name); return; }
   document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
   target.classList.add('active');
+  // 切页回到顶部：避免从「我的」底部点进子页时沿用上一页滚动位置，露出大片空白
+  const _pageScroller = document.querySelector('.content');
+  if (_pageScroller) _pageScroller.scrollTop = 0;
+  if (typeof window.scrollTo === 'function') window.scrollTo(0, 0);
   autoCustomSelects(target);
   closeAllCustomSelects();
   
@@ -443,17 +447,27 @@ function showPage(name, ev) {
   if (name === 'foreshadows') loadForeshadows();
   if (name === 'setup') loadSettings();
   if (name === 'chat') loadChatHistory();
+  if (name === 'me') loadMe();
+  if (name === 'me-storage') loadMeStorage();
+  if (name === 'me-read') applyReadSettings();
   
   // 高亮当前导航：按 data-page 精确匹配，不依赖 event（从代码里跳转也能正确高亮）
   document.querySelectorAll('.nav-item, .bottom-nav-item').forEach(n => n.classList.remove('active'));
   document.querySelectorAll('[data-page="' + name + '"]').forEach(n => n.classList.add('active'));
-  if (name && name !== 'setup' && name !== 'overview') localStorage.setItem('last_page', name);
+  const meSub = name.startsWith('me-') || name === 'keys' || name === 'settings';
+  if (meSub) document.querySelectorAll('.bottom-nav-item[data-page="me"]').forEach(n => n.classList.add('active'));
+  if (name && name !== 'setup' && name !== 'overview') {
+    // 我的子页刷新后回到「我的」主页，避免直接落到空详情页
+    localStorage.setItem('last_page', name.startsWith('me-') ? 'me' : name);
+  }
   const pageTitleEl = document.getElementById('pageTitle');
   if (pageTitleEl) {
     pageTitleEl.textContent = {
       chat: 'AI对话', projects: '项目列表', overview: '写作', console: '写作控制台', read: '书架',
-      characters: '人物', foreshadows: '伏笔', settings: '我的', keys: '密钥',
-      setup: '设定', optimize: '优化控制台'
+      characters: '人物', foreshadows: '伏笔', settings: '工具', keys: '密钥',
+      setup: '设定', optimize: '优化控制台',
+      me: '我的', 'me-read': '阅读设置', 'me-storage': '存储与缓存',
+      'me-feedback': '意见反馈', 'me-detail': '详情'
     }[name] || name;
   }
   if (currentProject) {
@@ -484,6 +498,9 @@ function showPage(name, ev) {
   if (name === 'settings') loadSettings();
   if (name === 'keys') loadKeys();
   if (name === 'chat') loadChatHistory();
+  if (name === 'me') loadMe();
+  if (name === 'me-storage') loadMeStorage();
+  if (name === 'me-read') applyReadSettings();
 }
 
 async function loadProjects() {
@@ -1899,6 +1916,14 @@ function applyReadSettings() {
   if (card) card.dataset.mode = _readMode;
   document.querySelectorAll('[data-read-mode]').forEach(b => b.classList.toggle('active', b.dataset.readMode === _readMode));
   document.querySelectorAll('[data-lh]').forEach(b => b.classList.toggle('active', parseFloat(b.dataset.lh) === _readLineHeight));
+  const meSize = document.getElementById('meReadFontSizeLabel');
+  if (meSize) meSize.textContent = _readFontSize + 'px';
+  const meSub = document.getElementById('meReadSub');
+  if (meSub) {
+    const modeTxt = { light: '日间', sepia: '护眼', dark: '夜间' }[_readMode] || '夜间';
+    const lhTxt = Math.abs(_readLineHeight - 1.7) < 0.01 ? '紧凑' : (Math.abs(_readLineHeight - 2.2) < 0.01 ? '宽松' : '标准');
+    meSub.textContent = modeTxt + ' · 字号 ' + _readFontSize + ' · ' + lhTxt + '行距';
+  }
 }
 
 function toggleReadSettings() {
@@ -5889,7 +5914,7 @@ if (currentProject) {
 
 // 回到上次停留的页面（刷新后不用重新点导航）
 (function restoreLastPage() {
-  const pages = ['chat','projects','overview','console','optimize','characters','foreshadows','timeline','romance','protagonist','outline','worldview','read','keys','settings'];
+  const pages = ['chat','projects','overview','console','optimize','characters','foreshadows','timeline','romance','protagonist','outline','worldview','read','keys','settings','me','me-read','me-storage','me-feedback'];
   // 支持 bookmarks / 分享链接：?page=read&book=书名
   const qs = new URLSearchParams(location.search);
   const qp = qs.get('page');
@@ -6663,4 +6688,360 @@ function clearChat() {
   const box = _chatEditBox();
   if (!box) return;
   box.innerHTML = '<div class="chat-edit-tip">说想怎么改：把这段写得更狠 / 删掉解释 / 对话更自然</div>';
+}
+
+// ===== 我的页：创作概览 / 阅读设置 / 存储与缓存 / 帮助与支持 / 关于 =====
+const ME_REPO_ISSUES = 'https://github.com/Pomelo8023/Pomelo-wenchuang/issues';
+
+function _meText(id, val) {
+  const el = document.getElementById(id);
+  if (el) el.textContent = val;
+}
+
+function _meFmtBytes(n) {
+  n = Number(n) || 0;
+  if (n < 1024) return n + ' B';
+  if (n < 1024 * 1024) return (n / 1024).toFixed(n < 10240 ? 1 : 0) + ' KB';
+  if (n < 1024 * 1024 * 1024) return (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + ' MB';
+  return (n / 1073741824).toFixed(2) + ' GB';
+}
+
+function _meFmtNum(n) {
+  n = Number(n) || 0;
+  if (n >= 100000000) return (n / 100000000).toFixed(2) + '亿';
+  if (n >= 10000) return (n / 10000).toFixed(1) + '万';
+  return n.toLocaleString('zh-CN');
+}
+
+function _meFmtTime(ts) {
+  if (!ts) return '暂无';
+  const d = new Date(Number(ts) * 1000);
+  if (isNaN(d.getTime())) return '暂无';
+  const p = v => String(v).padStart(2, '0');
+  return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+}
+
+async function _meCopy(text) {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch (e) {}
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return ok;
+  } catch (e) {
+    return false;
+  }
+}
+
+async function meCopyText(text) {
+  const ok = await _meCopy(text);
+  toast(ok ? '已复制' : '复制失败，请长按手动复制', ok ? 'ok' : 'warn');
+}
+
+async function loadMe() {
+  applyReadSettings();
+  try {
+    const d = await api('/api/me/overview');
+    window._meOverview = d;
+    _meText('meStatProjects', String(d.projects || 0));
+    _meText('meStatWords', _meFmtNum(d.words));
+    _meText('meStatStorage', _meFmtBytes(d.storage_bytes));
+    _meText('meHeroSub', 'v' + (d.version || '') + ' · 本地创作工作台');
+    _meText('meVersionSub', '版本 v' + (d.version || '') + ' · 简介 / 协议 / 开源许可');
+    _meText('meStorageSub', _meFmtBytes(d.storage_bytes) + ' · 草稿缓存 ' + _meFmtBytes(d.cache_bytes));
+    _meText('meBackupSub', d.backup_files ? (d.backup_files + ' 个备份 · 最近 ' + _meFmtTime(d.latest_backup)) : '暂无备份文件');
+  } catch (e) {
+    _meText('meHeroSub', '读取本地统计失败，点此重试');
+  }
+  try {
+    const k = await api('/api/keys');
+    const slots = [1, 2, 3].filter(i => k['BASE_URL' + i] && k['MODEL' + i] && k['API_KEY' + i]).length;
+    const mainModel = k.MODEL1 ? ('主力 ' + k.MODEL1) : '';
+    _meText('meModelSub', slots ? ('已配置 ' + slots + ' 条线' + (mainModel ? ' · ' + mainModel : '')) : '还没有配置 API，点这里填写');
+  } catch (e) {}
+}
+
+async function loadMeStorage() {
+  try {
+    const d = await api('/api/me/overview');
+    window._meOverview = d;
+    _meText('meStorageTotal', _meFmtBytes(d.storage_bytes));
+    _meText('meStorageBooks', (d.projects || 0) + ' 部 / ' + (d.chapters || 0) + ' 章');
+    _meText('meStorageWords', _meFmtNum(d.words) + ' 字');
+    _meText('meCacheDetail', (d.rejected_drafts || 0) + ' 份拒收草稿，' + (d.working_drafts || 0) + ' 份工作稿');
+    _meText('meCacheSize', _meFmtBytes(d.cache_bytes) + '（' + (d.cache_files || 0) + ' 个文件）');
+    _meText('meBackupStats', d.backup_files ? (d.backup_files + ' 个文件 · ' + _meFmtBytes(d.backup_bytes) + ' · 最近 ' + _meFmtTime(d.latest_backup)) : '暂无备份');
+    const btn = document.getElementById('meClearCacheBtn');
+    if (btn) {
+      btn.textContent = d.cache_files ? ('清理草稿缓存（' + _meFmtBytes(d.cache_bytes) + '）') : '暂无缓存可清理';
+      btn.disabled = !d.cache_files;
+    }
+  } catch (e) {
+    toast('读取存储信息失败：' + e.message, 'err');
+  }
+}
+
+async function clearMeCache() {
+  let d = window._meOverview;
+  if (!d) {
+    try { d = await api('/api/me/overview'); window._meOverview = d; } catch (e) { toast('读取缓存信息失败：' + e.message, 'err'); return; }
+  }
+  if (!d.cache_files) { toast('目前没有可清理的草稿缓存'); return; }
+  const ok = await myConfirm('将清理 ' + d.cache_files + ' 个草稿缓存文件，释放约 ' + _meFmtBytes(d.cache_bytes) + '。\n\n只删除拒收草稿和未提交工作稿，不会动已落库正文、设定、人物、伏笔和备份。', '清理草稿缓存');
+  if (!ok) return;
+  const btn = document.getElementById('meClearCacheBtn');
+  if (btn) btn.disabled = true;
+  try {
+    const r = await api('/api/me/cache/clear', { method: 'POST' });
+    toast('已清理 ' + (r.removed || 0) + ' 个文件，释放 ' + _meFmtBytes(r.freed_bytes), 'ok');
+    await loadMeStorage();
+    window._meOverview = null;
+    loadMe();
+  } catch (e) {
+    toast('清理失败：' + e.message, 'err');
+  } finally {
+    if (btn) btn.disabled = !(window._meOverview && window._meOverview.cache_files);
+  }
+}
+
+function meOpenExport() {
+  if (!currentProject) {
+    toast('先到书架或写作里打开一本书，再导出', 'warn');
+    showPage('read');
+    return;
+  }
+  showPage('settings');
+  setTimeout(() => {
+    const el = document.getElementById('exportCard');
+    if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, 120);
+}
+
+async function submitMeFeedback() {
+  const ta = document.getElementById('meFeedbackText');
+  const ct = document.getElementById('meFeedbackContact');
+  const btn = document.getElementById('meFeedbackBtn');
+  const content = ta ? ta.value.trim() : '';
+  const contact = ct ? ct.value.trim() : '';
+  if (!content) { toast('先写点反馈内容', 'warn'); if (ta) ta.focus(); return; }
+  if (btn) btn.disabled = true;
+  try {
+    const r = await api('/api/me/feedback', {
+      method: 'POST',
+      body: JSON.stringify({ content, contact })
+    });
+    let ver = (window._meOverview && window._meOverview.version) || '';
+    if (!ver) {
+      try { const vd = await api('/api/version'); ver = vd.version || ''; } catch (e) {}
+    }
+    const text = '【Pomelo文创反馈】\n内容：' + content + '\n联系方式：' + (contact || '（未填）') + '\n版本：v' + ver + '\n时间：' + (r.created_at || '');
+    const copied = await _meCopy(text);
+    if (copied) {
+      toast('已保存到本机并复制，可粘贴发给作者', 'ok');
+      if (ta) ta.value = '';
+      if (ct) ct.value = '';
+    } else {
+      // 复制失败时把拼接好的文字放回输入框，方便长按手动复制
+      if (ta) { ta.value = text; ta.focus(); ta.select(); }
+      toast('已保存到本机；自动复制失败，已把内容放回输入框', 'warn');
+    }
+  } catch (e) {
+    toast('保存失败：' + e.message, 'err');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function openMeDetail(key) {
+  const meta = {
+    faq: ['常见问题', '关于生成、密钥、导出和数据'],
+    tutorial: ['使用教程', '从配置模型到导出的五步流程'],
+    contact: ['联系作者', 'GitHub Issues 与反馈方式'],
+    diagnose: ['故障诊断', '检查后端状态并复制诊断信息'],
+    backup: ['备份与恢复', '自动备份位置、时间与恢复说明'],
+    about: ['关于文创', '版本信息与项目简介'],
+    privacy: ['隐私政策与用户协议', '本地数据与接口调用说明'],
+    license: ['开源许可', '使用的开源组件说明']
+  }[key] || ['详情', ''];
+  showPage('me-detail');
+  _meText('meDetailTitle', meta[0]);
+  _meText('meDetailSub', meta[1]);
+  const topTitle = document.getElementById('pageTitle');
+  if (topTitle) topTitle.textContent = meta[0];
+  const body = document.getElementById('meDetailBody');
+  if (!body) return;
+  body.innerHTML = '<div class="me-card me-pad"><p class="me-detail-p">加载中…</p></div>';
+
+  if (key === 'faq') {
+    const items = [
+      ['生成一直没有开始或卡住？', '先去「我的 → AI 模型与密钥」确认至少一条线路的地址、模型名、密钥都填好，并点「试一下这条线」。生成中可到「写作控制台」看进度和实时日志；同一时间只允许一本书生成，另一本文会提示已有任务在跑。'],
+      ['密钥保存了还提示没配齐？', '检查这一条线的 API 地址、模型名、API 密钥三项是否都填全并保存；每条线下面的「试一下这条线」会先自动保存当前这一条。模型分工里被分到未配置线路的岗位也可能报错。'],
+      ['生成到一半断了怎么办？', '写手完成但还没提交的工作稿会保存在该作品的 story/drafts 目录，同任务单下继续生成会复用；落库闸门拒收的草稿会另存为「第N章_拒收_时间」，可在写作控制台点「查看拒收草稿」。注意：在「存储与缓存」清理草稿缓存会删除这些文件。'],
+      ['对某一章不满意怎么改？', '在书架打开那一章，用「⋯ → 编辑本章」手动改，或用「让 AI 改这一章」下修改要求。重写旧章节时会更新该章的派生设定记录，并检查后面几章是否出现前后矛盾。'],
+      ['导出的小说在哪里？', '进入「我的 → 导出小说」，可选整本或单章导出 TXT / EPUB / PDF；阅读页右上角「⋯」也能导出当前章或整本。'],
+      ['我的数据和密钥会上传吗？', '作品正文、设定、备份和 API 密钥保存在本机。只有生成、改写、拆大纲等调用模型时，请求才会直接发往你填写的 API 地址；App 没有自建云端同步。'],
+      ['自动备份放在哪里？', '每本作品目录下都有「备份」文件夹，保存 story_latest.db 与每 10 章的阶段性快照。可在「我的 → 备份与恢复」查看每本书的备份时间和大小。'],
+      ['清理缓存会删掉小说吗？', '不会。清理只删除拒收草稿和未提交工作稿，已落库的章节正文、设定、人物、伏笔、感情线和备份都不动。']
+    ];
+    body.innerHTML = '<div class="me-card me-pad">' + items.map((it, i) =>
+      '<div class="me-detail-item"' + (i ? '' : ' style="padding-top:0"') + '><div class="me-row-title">' + esc(it[0]) + '</div><p class="me-detail-p">' + esc(it[1]) + '</p></div>'
+    ).join('') + '</div>';
+    return;
+  }
+
+  if (key === 'tutorial') {
+    const steps = [
+      ['1. 配置模型', '进入「我的 → AI 模型与密钥」，填入任意一条 OpenAI 兼容线路的地址、模型名和密钥并保存；需要换岗位模型时在「模型分工」里调整。'],
+      ['2. 新建作品与设定', '在「写作」新建作品，进入项目设定页填写题材、世界观、人物、感情线和大纲等资料，保存后生成时才会使用。'],
+      ['3. 生成章节', '打开「写作控制台」，设置章节范围后开始生成；过程中可以看当前进度、实时日志，以及被拒收草稿的提示。'],
+      ['4. 阅读与修改', '在「书架」打开章节阅读，点右上角 Aa 调主题、字号和行距；点「⋯」可编辑本章、导出，或用「让 AI 改这一章」下修改要求。'],
+      ['5. 导出与备份', '在「我的 → 导出小说」导出 TXT / EPUB / PDF；自动备份在每本作品的「备份」文件夹，可在「我的 → 备份与恢复」查看。']
+    ];
+    body.innerHTML = '<div class="me-card me-pad">' + steps.map((it, i) =>
+      '<div class="me-detail-item"' + (i ? '' : ' style="padding-top:0"') + '><div class="me-row-title">' + esc(it[0]) + '</div><p class="me-detail-p">' + esc(it[1]) + '</p></div>'
+    ).join('') + '</div>';
+    return;
+  }
+
+  if (key === 'contact') {
+    body.innerHTML =
+      '<div class="me-card me-pad">' +
+      '<div class="me-detail-h">GitHub Issues</div>' +
+      '<p class="me-detail-p">遇到问题或有建议，可以在项目仓库提交 Issue：</p>' +
+      '<p class="me-detail-p"><span class="me-link">' + esc(ME_REPO_ISSUES) + '</span></p>' +
+      '<div class="me-actions"><button type="button" class="btn btn-primary" onclick="meCopyText(\'' + ME_REPO_ISSUES + '\')">复制仓库地址</button>' +
+      '<button type="button" class="btn btn-ghost" onclick="showPage(\'me-feedback\')">写意见反馈</button></div>' +
+      '<p class="me-note">App 内没有绑定邮箱或在线客服，作者回复以 GitHub Issue 为准。提交前可以先到「帮助与支持 → 故障诊断」复制诊断信息，附在 Issue 里更容易定位。</p>' +
+      '</div>';
+    return;
+  }
+
+  if (key === 'diagnose') {
+    body.innerHTML = '<div id="meDiagBox"></div><div class="me-actions">' +
+      '<button type="button" class="btn btn-primary" onclick="refreshMeDiagnose()">重新检查</button>' +
+      '<button type="button" class="btn btn-ghost" onclick="meCopyDiagnose()">复制诊断信息</button></div>';
+    refreshMeDiagnose();
+    return;
+  }
+
+  if (key === 'backup') {
+    try {
+      const r = await api('/api/me/backups');
+      const list = r.backups || [];
+      let html = '<div class="me-card me-pad"><div class="me-detail-h">自动备份</div>' +
+        '<p class="me-detail-p">每本作品的备份位于作品目录的「备份」文件夹，包含 story_latest.db 与每 10 章的阶段性快照。</p></div>';
+      if (!list.length) {
+        html += '<div class="me-card me-pad" style="margin-top:12px"><p class="me-detail-p">还没有备份文件。作品生成或保存后会自动生成备份。</p></div>';
+      } else {
+        html += '<div class="me-card" style="margin-top:12px">' + list.map((b, i) =>
+          '<div class="me-pad"' + (i ? ' style="border-top:1px solid var(--border)"' : '') + '>' +
+          '<div class="me-row-title">' + esc(b.title || b.project) + '</div>' +
+          '<div class="me-kv"><span>备份文件</span><b>' + (b.files || 0) + ' 个 · ' + _meFmtBytes(b.bytes) + '</b></div>' +
+          '<div class="me-kv"><span>最近备份</span><b>' + _meFmtTime(b.latest_at) + '</b></div>' +
+          (b.latest_file ? '<div class="me-kv"><span>最新文件</span><b style="word-break:break-all">' + esc(b.latest_file) + '</b></div>' : '') +
+          '</div>'
+        ).join('') + '</div>';
+      }
+      html += '<div class="me-card me-pad" style="margin-top:12px"><div class="me-detail-h">恢复说明</div>' +
+        '<p class="me-detail-p">当前版本不提供一键恢复，避免误覆盖正在写的书。需要恢复某本书时：先关闭 App 并另外保存当前的 story.db，再把对应项目「备份/story_latest.db」复制并重命名为「story.db」，然后重新打开 App。</p>' +
+        '<p class="me-note">如果不确定怎么操作，先不要覆盖文件；可以先复制整本作品目录做一份额外备份。</p></div>';
+      body.innerHTML = html;
+    } catch (e) {
+      body.innerHTML = '<div class="me-card me-pad"><p class="me-detail-p">读取备份列表失败：' + esc(e.message) + '</p></div>';
+    }
+    return;
+  }
+
+  if (key === 'about') {
+    let d = null;
+    try { d = await api('/api/me/overview'); window._meOverview = d; } catch (e) {}
+    const ver = (d && d.version) || '';
+    body.innerHTML =
+      '<div class="me-card me-pad">' +
+      '<div class="me-detail-h">Pomelo文创</div>' +
+      '<p class="me-detail-p">面向长篇小说的本地创作工作台：管理设定、人物、伏笔与感情线，调用你配置的 AI 模型生成大纲和章节，并在书架里阅读、修改与导出。</p>' +
+      '<div class="me-kv"><span>当前版本</span><b>' + (ver ? 'v' + esc(ver) : '未知') + '</b></div>' +
+      '<div class="me-kv"><span>运行平台</span><b>' + esc((d && d.platform) || '本机') + '</b></div>' +
+      '<div class="me-kv"><span>数据位置</span><b>仅保存在本机</b></div>' +
+      '</div>' +
+      '<div class="me-card me-pad" style="margin-top:12px">' +
+      '<div class="me-detail-h">版本更新</div>' +
+      '<p class="me-detail-p">这是离线安装版，不连接更新服务器；升级请通过你获取安装包的渠道安装新版本。升级前建议保留本机作品目录的备份。</p>' +
+      '<div class="me-actions"><button type="button" class="btn btn-ghost" onclick="meCopyText(\'' + ME_REPO_ISSUES + '\')">复制项目地址</button></div>' +
+      '</div>';
+    return;
+  }
+
+  if (key === 'privacy') {
+    body.innerHTML =
+      '<div class="me-card me-pad">' +
+      '<div class="me-detail-h">隐私说明</div>' +
+      '<ul class="me-detail-list">' +
+      '<li><b>本地保存：</b>作品正文、设定、人物关系、伏笔、备份、界面偏好和 API 密钥均保存在本机应用目录或本机存储中。</li>' +
+      '<li><b>接口调用：</b>只有在你触发生成、改写、拆大纲等操作时，App 才会把必要内容发送到你配置的 API 地址，由对应的模型服务商处理。</li>' +
+      '<li><b>不内置统计：</b>App 不包含广告、埋点统计或云同步；「意见反馈」只在点击保存时写入本机文件，并复制到剪贴板，不会自动上传。</li>' +
+      '<li><b>缓存清理：</b>「清理草稿缓存」只删除拒收草稿和未提交工作稿，不会删除已落库章节正文、设定和备份。</li>' +
+      '</ul></div>' +
+      '<div class="me-card me-pad" style="margin-top:12px">' +
+      '<div class="me-detail-h">用户协议要点</div>' +
+      '<p class="me-detail-p">使用本应用即表示你同意：自行妥善保管 API 密钥并承担接口费用；生成内容仅作为创作辅助，你需要自行审核其真实性、合法性与版权风险；请遵守所在地法律法规以及模型服务商的使用条款，不要用本应用生成或传播违法内容。</p>' +
+      '</div>';
+    return;
+  }
+
+  if (key === 'license') {
+    body.innerHTML =
+      '<div class="me-card me-pad">' +
+      '<div class="me-detail-h">开源组件</div>' +
+      '<p class="me-detail-p">本应用使用 Python、SQLite、FastAPI、Uvicorn、Pydantic 等开源软件构建，Android 端使用系统 WebView 渲染界面；各组件版权归其原作者所有，并遵循各自的开源许可协议。</p>' +
+      '<p class="me-note">如需查看具体版本的许可文本，请以对应开源项目的官方仓库为准。</p>' +
+      '</div>';
+    return;
+  }
+}
+
+async function refreshMeDiagnose() {
+  const box = document.getElementById('meDiagBox');
+  if (!box) return;
+  box.innerHTML = '<div class="me-card me-pad"><p class="me-detail-p">正在检查…</p></div>';
+  let h = null, v = null, o = null;
+  try { const r = await fetch('/api/health'); if (r.ok) h = await r.json(); } catch (e) {}
+  try { const r = await fetch('/api/version'); if (r.ok) v = await r.json(); } catch (e) {}
+  try { o = await api('/api/me/overview'); } catch (e) {}
+  const lines = [
+    '后端状态：' + (h && h.status === 'ok' ? '正常' : '异常 / 未响应'),
+    '应用版本：v' + ((v && v.version) || (o && o.version) || '未知'),
+    '运行平台：' + ((v && v.platform) || (o && o.platform) || '未知'),
+    '作品统计：' + (o ? (o.projects || 0) + ' 部 / ' + (o.chapters || 0) + ' 章' : '未知'),
+    '本地存储：' + (o ? _meFmtBytes(o.storage_bytes) : '未知'),
+    '草稿缓存：' + (o ? ((o.cache_files || 0) + ' 个文件 / ' + _meFmtBytes(o.cache_bytes)) : '未知'),
+    '正在生成：' + (h && Array.isArray(h.running) && h.running.length ? h.running.join('、') : '无'),
+    '检查时间：' + new Date().toLocaleString('zh-CN')
+  ];
+  box.dataset.raw = lines.join('\n');
+  box.innerHTML = '<div class="me-card me-pad">' + lines.map((line, i) => {
+    const idx = line.indexOf('：');
+    const k = idx > 0 ? line.slice(0, idx) : '';
+    const val = idx > 0 ? line.slice(idx + 1) : line;
+    return '<div class="me-kv"' + (i ? '' : ' style="padding-top:0"') + '><span>' + esc(k) + '</span><b style="word-break:break-all">' + esc(val) + '</b></div>';
+  }).join('') + '</div>' +
+    '<p class="me-note">如果状态异常，可以到「创作工具与引擎」里看实时日志或重启后端；仍无法解决时复制上面的诊断信息，附到反馈里。</p>';
+}
+
+async function meCopyDiagnose() {
+  const box = document.getElementById('meDiagBox');
+  if (!box || !box.dataset.raw) { toast('先点「重新检查」生成诊断信息', 'warn'); return; }
+  const ok = await _meCopy(box.dataset.raw);
+  toast(ok ? '诊断信息已复制' : '复制失败，请长按手动复制', ok ? 'ok' : 'warn');
 }

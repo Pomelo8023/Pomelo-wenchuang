@@ -764,6 +764,196 @@ def create_project(req: NewProjectRequest):
     return {"ok": True, "name": name, "title": title}
 
 
+def _me_project_dirs():
+    """「我的」页统计口径：只认带 story.db 的正式项目目录，跳过 _ 开头的内部项。"""
+    if not PROJECTS_DIR.exists():
+        return []
+    out = []
+    for d in PROJECTS_DIR.iterdir():
+        try:
+            if d.is_dir() and not d.name.startswith("_") and (d / "story.db").exists():
+                out.append(d)
+        except OSError:
+            continue
+    return out
+
+
+def _me_dir_stats(path: Path):
+    total = 0
+    files = 0
+    latest = 0.0
+    try:
+        for f in path.rglob("*"):
+            if f.is_file():
+                st = f.stat()
+                total += st.st_size
+                files += 1
+                if st.st_mtime > latest:
+                    latest = st.st_mtime
+    except OSError:
+        pass
+    return total, files, latest
+
+
+def _me_cache_files(proj_dir: Path):
+    """可安全清理的草稿缓存：拒收草稿与未提交工作稿，不动已落库正文/备份/设定。"""
+    drafts = proj_dir / "story" / "drafts"
+    if not drafts.is_dir():
+        return []
+    out = []
+    try:
+        for f in drafts.iterdir():
+            if not f.is_file():
+                continue
+            name = f.name
+            if "_拒收_" in name or name.startswith("working_"):
+                out.append(f)
+    except OSError:
+        pass
+    return out
+
+
+def _me_collect():
+    overview = {
+        "projects": 0, "chapters": 0, "words": 0,
+        "storage_bytes": 0,
+        "cache_files": 0, "cache_bytes": 0,
+        "rejected_drafts": 0, "working_drafts": 0,
+        "backup_files": 0, "backup_bytes": 0, "latest_backup": 0,
+        "version": VERSION, "platform": PLATFORM,
+    }
+    backups = []
+    for d in _me_project_dirs():
+        overview["projects"] += 1
+        size, _files, _latest = _me_dir_stats(d)
+        overview["storage_bytes"] += size
+        # 章节 / 字数：单本书坏库或正在写入时不影响整页统计
+        conn = None
+        try:
+            conn = crud.get_conn(d / "story.db")
+            row = conn.execute("SELECT COUNT(*), COALESCE(SUM(word_count), 0) FROM chapters").fetchone()
+            overview["chapters"] += int(row[0] or 0)
+            overview["words"] += int(row[1] or 0)
+        except Exception as _exc:
+            _diag.swallow(__name__, _exc, f"我的页统计跳过 chapters：{d.name}")
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+        for f in _me_cache_files(d):
+            try:
+                overview["cache_bytes"] += f.stat().st_size
+                overview["cache_files"] += 1
+                if "_拒收_" in f.name:
+                    overview["rejected_drafts"] += 1
+                else:
+                    overview["working_drafts"] += 1
+            except OSError:
+                continue
+        bdir = d / "备份"
+        if bdir.is_dir():
+            bsize, bfiles, blast = _me_dir_stats(bdir)
+            overview["backup_files"] += bfiles
+            overview["backup_bytes"] += bsize
+            if blast > overview["latest_backup"]:
+                overview["latest_backup"] = blast
+            title = d.name
+            canon_path = d / "story" / "state" / "canon.json"
+            if canon_path.exists():
+                try:
+                    canon = json.loads(canon_path.read_text(encoding="utf-8"))
+                    title = canon.get("title", d.name)
+                except Exception:
+                    pass
+            latest_file = ""
+            for f in bdir.rglob("*"):
+                try:
+                    if f.is_file() and f.stat().st_mtime == blast:
+                        latest_file = f.name
+                        break
+                except OSError:
+                    continue
+            backups.append({
+                "project": d.name, "title": title,
+                "files": bfiles, "bytes": bsize,
+                "latest_at": blast, "latest_file": latest_file,
+            })
+    backups.sort(key=lambda x: x.get("latest_at", 0), reverse=True)
+    return overview, backups
+
+
+@app.get("/api/me/overview")
+async def me_overview():
+    """「我的」页顶部创作概览 + 存储/缓存/备份统计，全部来自本机真实数据。"""
+    overview, _backups = _me_collect()
+    return overview
+
+
+@app.get("/api/me/backups")
+async def me_backups():
+    _overview, backups = _me_collect()
+    return {"backups": backups}
+
+
+@app.post("/api/me/cache/clear")
+async def me_cache_clear():
+    """清理草稿缓存（拒收草稿 + 未提交工作稿）。不动正文、备份、设定与密钥。"""
+    removed = 0
+    freed = 0
+    failed = 0
+    for d in _me_project_dirs():
+        for f in _me_cache_files(d):
+            try:
+                size = f.stat().st_size
+                f.unlink()
+                removed += 1
+                freed += size
+            except OSError:
+                failed += 1
+    return {"removed": removed, "freed_bytes": freed, "failed": failed}
+
+
+class AppFeedbackBody(BaseModel):
+    content: str = ""
+    contact: str = ""
+
+
+@app.post("/api/me/feedback")
+async def me_feedback(body: AppFeedbackBody):
+    """意见反馈先落本机；App 不自动外发，由用户复制后发给作者。"""
+    content = (body.content or "").strip()
+    contact = (body.contact or "").strip()[:100]
+    if not content:
+        raise HTTPException(status_code=400, detail="请先填写反馈内容")
+    if len(content) > 2000:
+        raise HTTPException(status_code=400, detail="反馈内容请控制在 2000 字以内")
+    PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
+    path = PROJECTS_DIR / "_app_feedback.json"
+    items = []
+    if path.exists():
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(raw, list):
+                items = raw
+        except Exception:
+            items = []
+    item = {
+        "id": int(time.time() * 1000),
+        "created_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "content": content,
+        "contact": contact,
+        "version": VERSION,
+        "platform": PLATFORM,
+    }
+    items.append(item)
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(items[-200:], ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(path)
+    return {"ok": True, "id": item["id"], "created_at": item["created_at"]}
+
+
 @app.get("/api/projects")
 async def list_projects():
     if not PROJECTS_DIR.exists():

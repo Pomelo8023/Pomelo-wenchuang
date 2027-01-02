@@ -48,6 +48,8 @@ def save_rejected(proj_dir, chapter: int, draft: str, reasons, *, title: str = "
         "chapter": int(chapter or 0),
         "title": title or "",
         "created_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+        # 同一秒内连续保存两份拒收草稿时，按高精度时间判断“最新”，避免只靠 mtime 撞时间
+        "created_ts": time.time(),
         "chars": len(draft or ""),
         "reasons": reasons,
         "path": str(txt_path),
@@ -87,17 +89,26 @@ def latest_rejected(proj_dir) -> dict | None:
     if not d.exists():
         return None
     try:
-        jsons = sorted(d.glob("*_拒收_*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
+        jsons = list(d.glob("*_拒收_*.json"))
     except Exception:
         return None
+    candidates = []
     for p in jsons:
         try:
             data = json.loads(p.read_text(encoding="utf-8"))
-            if isinstance(data, dict):
-                return data
+            if not isinstance(data, dict):
+                continue
+            try:
+                key = float(data.get("created_ts") or p.stat().st_mtime)
+            except Exception:
+                key = p.stat().st_mtime
+            candidates.append((key, data))
         except Exception:
             continue
-    return None
+    if not candidates:
+        return None
+    candidates.sort(key=lambda x: x[0], reverse=True)
+    return candidates[0][1]
 
 
 def _working_path(proj_dir, chapter: int) -> Path:

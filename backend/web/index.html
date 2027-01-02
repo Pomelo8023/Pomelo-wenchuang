@@ -24,6 +24,7 @@
 <title>Pomelo文创</title>
 <link rel="icon" href="/favicon.ico">
 <link rel="stylesheet" href="/style.css?v=114">
+<link rel="stylesheet" href="/me.css?v=1">
 </head>
 <body>
 
@@ -47,9 +48,10 @@
     <div class="nav-item" data-page="outline" onclick="showPage('outline', event)"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg></span>大纲</div>
     <div class="nav-item" data-page="worldview" onclick="showPage('worldview', event)"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg></span>世界观</div>
 
-    <div class="nav-group-label">设置</div>
+    <div class="nav-group-label">我的</div>
+    <div class="nav-item" data-page="me" onclick="showPage('me', event)"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span>我的</div>
     <div class="nav-item" data-page="keys" onclick="showPage('keys', event)"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 2l-2 2m-7 7l5-5a4.95 4.95 0 0 0-7-7l-7 7a4.95 4.95 0 0 0 0 7 4.95 4.95 0 0 0 7 0l7-7"/></svg></span>密钥</div>
-    <div class="nav-item" data-page="settings" onclick="showPage('settings', event)"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span>设置</div>
+    <div class="nav-item" data-page="settings" onclick="showPage('settings', event)"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span>工具</div>
   </div>
 
   <div class="sidebar-foot">
@@ -708,7 +710,7 @@
       </div>
 
       <!-- 导出 -->
-      <div class="card" style="margin-top:16px">
+      <div class="card" id="exportCard" style="margin-top:16px">
         <div class="card-title">导出小说</div>
         <div style="color:var(--text-dim);font-size:12px;margin-bottom:12px">把写好的小说导出成文件</div>
         <div style="margin-bottom:12px">
@@ -942,6 +944,231 @@
         </div>
 
       </div>
+
+    <!-- 我的：创作概览 + 六块结构（创作设置 / 阅读设置 / 数据与存储 / 帮助与支持 / 关于） -->
+    <div class="page" id="page-me">
+      <div class="me-page">
+        <section class="me-hero" aria-label="创作概览">
+          <div class="me-hero-top">
+            <div class="me-avatar"><img src="/logo.svg" alt=""></div>
+            <div class="me-hero-txt">
+              <div class="me-hero-title">Pomelo文创</div>
+              <div class="me-hero-sub" id="meHeroSub">本地创作工作台</div>
+            </div>
+          </div>
+          <div class="me-stats">
+            <button type="button" class="me-stat" onclick="showPage('read')">
+              <b id="meStatProjects">—</b><span>作品</span>
+            </button>
+            <button type="button" class="me-stat" onclick="showPage('read')">
+              <b id="meStatWords">—</b><span>已写字数</span>
+            </button>
+            <button type="button" class="me-stat" onclick="showPage('me-storage')">
+              <b id="meStatStorage">—</b><span>本地存储</span>
+            </button>
+          </div>
+        </section>
+
+        <div class="me-group">
+          <div class="me-group-title">创作设置</div>
+          <div class="me-card">
+            <button type="button" class="me-row" onclick="showPage('keys')">
+              <span class="me-row-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 2l-2 2m-7 7l5-5a4.95 4.95 0 0 0-7-7l-7 7a4.95 4.95 0 0 0 0 7 4.95 4.95 0 0 0 7 0l7-7"/></svg></span>
+              <span class="me-row-main"><span class="me-row-title">AI 模型与密钥</span><span class="me-row-sub" id="meModelSub">主力 / 备用线路与模型分工</span></span>
+              <span class="me-arrow">›</span>
+            </button>
+            <button type="button" class="me-row" onclick="showPage('settings')">
+              <span class="me-row-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg></span>
+              <span class="me-row-main"><span class="me-row-title">创作工具与引擎</span><span class="me-row-sub">项目体检、引擎开关、文风、评测、导出、版本历史</span></span>
+              <span class="me-arrow">›</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="me-group">
+          <div class="me-group-title">阅读设置</div>
+          <div class="me-card">
+            <button type="button" class="me-row" onclick="showPage('me-read')">
+              <span class="me-row-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg></span>
+              <span class="me-row-main"><span class="me-row-title">主题、字体与排版</span><span class="me-row-sub" id="meReadSub">夜间 · 字号 17 · 标准行距</span></span>
+              <span class="me-arrow">›</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="me-group">
+          <div class="me-group-title">数据与存储</div>
+          <div class="me-card">
+            <button type="button" class="me-row" onclick="showPage('me-storage')">
+              <span class="me-row-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg></span>
+              <span class="me-row-main"><span class="me-row-title">存储与缓存</span><span class="me-row-sub" id="meStorageSub">查看占用，清理草稿缓存</span></span>
+              <span class="me-arrow">›</span>
+            </button>
+            <button type="button" class="me-row" onclick="openMeDetail('backup')">
+              <span class="me-row-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></span>
+              <span class="me-row-main"><span class="me-row-title">备份与恢复</span><span class="me-row-sub" id="meBackupSub">查看自动备份位置与时间</span></span>
+              <span class="me-arrow">›</span>
+            </button>
+            <button type="button" class="me-row" onclick="meOpenExport()">
+              <span class="me-row-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg></span>
+              <span class="me-row-main"><span class="me-row-title">导出小说</span><span class="me-row-sub">TXT / EPUB / PDF</span></span>
+              <span class="me-arrow">›</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="me-group">
+          <div class="me-group-title">帮助与支持</div>
+          <div class="me-card">
+            <button type="button" class="me-row" onclick="openMeDetail('faq')">
+              <span class="me-row-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg></span>
+              <span class="me-row-main"><span class="me-row-title">常见问题</span><span class="me-row-sub">生成、密钥、导出、数据安全</span></span>
+              <span class="me-arrow">›</span>
+            </button>
+            <button type="button" class="me-row" onclick="openMeDetail('tutorial')">
+              <span class="me-row-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg></span>
+              <span class="me-row-main"><span class="me-row-title">使用教程</span><span class="me-row-sub">从建书到导出的完整流程</span></span>
+              <span class="me-arrow">›</span>
+            </button>
+            <button type="button" class="me-row" onclick="showPage('me-feedback')">
+              <span class="me-row-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span>
+              <span class="me-row-main"><span class="me-row-title">意见反馈</span><span class="me-row-sub">写下问题或建议，保存并复制</span></span>
+              <span class="me-arrow">›</span>
+            </button>
+            <button type="button" class="me-row" onclick="openMeDetail('contact')">
+              <span class="me-row-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg></span>
+              <span class="me-row-main"><span class="me-row-title">联系作者</span><span class="me-row-sub">GitHub Issues 与反馈方式</span></span>
+              <span class="me-arrow">›</span>
+            </button>
+            <button type="button" class="me-row" onclick="openMeDetail('diagnose')">
+              <span class="me-row-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg></span>
+              <span class="me-row-main"><span class="me-row-title">故障诊断</span><span class="me-row-sub">检查后端状态，复制诊断信息</span></span>
+              <span class="me-arrow">›</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="me-group">
+          <div class="me-group-title">关于</div>
+          <div class="me-card">
+            <button type="button" class="me-row" onclick="openMeDetail('about')">
+              <span class="me-row-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg></span>
+              <span class="me-row-main"><span class="me-row-title">关于文创</span><span class="me-row-sub" id="meVersionSub">版本信息与项目简介</span></span>
+              <span class="me-arrow">›</span>
+            </button>
+            <button type="button" class="me-row" onclick="openMeDetail('privacy')">
+              <span class="me-row-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></span>
+              <span class="me-row-main"><span class="me-row-title">隐私政策与用户协议</span><span class="me-row-sub">本地数据与接口调用说明</span></span>
+              <span class="me-arrow">›</span>
+            </button>
+            <button type="button" class="me-row" onclick="openMeDetail('license')">
+              <span class="me-row-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg></span>
+              <span class="me-row-main"><span class="me-row-title">开源许可</span><span class="me-row-sub">使用的开源组件说明</span></span>
+              <span class="me-arrow">›</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="me-foot">数据保存在本机 · 不上传云端</div>
+      </div>
+    </div>
+
+    <!-- 我的 → 阅读设置 -->
+    <div class="page" id="page-me-read">
+      <div class="me-page">
+        <div class="me-subhead">
+          <button type="button" class="me-back" onclick="showPage('me')" aria-label="返回我的">←</button>
+          <div><div class="me-subtitle">阅读设置</div><div class="me-subdesc">主题、字号、行距会同步到书架阅读页</div></div>
+        </div>
+        <div class="me-card me-pad">
+          <div class="me-row-title" style="margin-bottom:10px">主题外观</div>
+          <div class="me-chips">
+            <button type="button" class="me-chip" data-read-mode="light" onclick="setReadMode('light')">日间</button>
+            <button type="button" class="me-chip" data-read-mode="sepia" onclick="setReadMode('sepia')">护眼</button>
+            <button type="button" class="me-chip" data-read-mode="dark" onclick="setReadMode('dark')">夜间</button>
+          </div>
+        </div>
+        <div class="me-card me-pad" style="margin-top:12px">
+          <div class="me-row-title" style="margin-bottom:10px">字体与排版</div>
+          <div class="me-step-row">
+            <span class="me-steplabel">字号</span>
+            <button type="button" class="me-chip me-chip-sq" onclick="changeFontSize(-1)" aria-label="减小字号">A−</button>
+            <span class="me-stepval" id="meReadFontSizeLabel">17px</span>
+            <button type="button" class="me-chip me-chip-sq" onclick="changeFontSize(1)" aria-label="增大字号">A＋</button>
+          </div>
+          <div class="me-step-row" style="margin-top:12px">
+            <span class="me-steplabel">行距</span>
+            <button type="button" class="me-chip" data-lh="1.7" onclick="setLineHeight(1.7)">紧凑</button>
+            <button type="button" class="me-chip" data-lh="1.95" onclick="setLineHeight(1.95)">标准</button>
+            <button type="button" class="me-chip" data-lh="2.2" onclick="setLineHeight(2.2)">宽松</button>
+          </div>
+        </div>
+        <div class="me-card me-pad" style="margin-top:12px">
+          <div class="me-row-title">翻页与进度</div>
+          <p class="me-note">阅读进度会按书自动记住，下次打开接着读。这里改的字号、行距和主题只保存在本机，不会上传。</p>
+          <button type="button" class="btn btn-primary" style="margin-top:10px" onclick="showPage('read')">打开书架开始阅读</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 我的 → 存储与缓存 -->
+    <div class="page" id="page-me-storage">
+      <div class="me-page">
+        <div class="me-subhead">
+          <button type="button" class="me-back" onclick="showPage('me')" aria-label="返回我的">←</button>
+          <div><div class="me-subtitle">存储与缓存</div><div class="me-subdesc">只统计本机作品数据，不包含系统与其他应用</div></div>
+        </div>
+        <div class="me-card me-pad">
+          <div class="me-row-title" style="margin-bottom:10px">本地存储概览</div>
+          <div class="me-kv"><span>作品数据占用</span><b id="meStorageTotal">—</b></div>
+          <div class="me-kv"><span>作品数 / 章节数</span><b id="meStorageBooks">—</b></div>
+          <div class="me-kv"><span>累计字数</span><b id="meStorageWords">—</b></div>
+        </div>
+        <div class="me-card me-pad" style="margin-top:12px">
+          <div class="me-row-title">草稿缓存</div>
+          <p class="me-note">包括落库闸门拒收的草稿和写手完成后未提交的工作稿（<span id="meCacheDetail">—</span>）。清理后不影响已落库正文、设定、人物、伏笔和备份。</p>
+          <div class="me-kv" style="margin-top:10px"><span>可清理占用</span><b id="meCacheSize">—</b></div>
+          <button type="button" class="btn btn-ghost" style="margin-top:12px" id="meClearCacheBtn" onclick="clearMeCache()">清理草稿缓存</button>
+        </div>
+        <div class="me-card me-pad" style="margin-top:12px">
+          <div class="me-row-title">自动备份</div>
+          <p class="me-note">每本书的备份保存在作品目录的「备份」文件夹中（story_latest.db 与每 10 章的阶段性快照）。</p>
+          <div class="me-kv" style="margin-top:10px"><span>备份文件</span><b id="meBackupStats">—</b></div>
+          <button type="button" class="btn btn-ghost" style="margin-top:12px" onclick="openMeDetail('backup')">查看备份详情</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 我的 → 意见反馈 -->
+    <div class="page" id="page-me-feedback">
+      <div class="me-page">
+        <div class="me-subhead">
+          <button type="button" class="me-back" onclick="showPage('me')" aria-label="返回我的">←</button>
+          <div><div class="me-subtitle">意见反馈</div><div class="me-subdesc">保存在本机并复制成文字，由你发给作者</div></div>
+        </div>
+        <div class="me-card me-pad">
+          <label for="meFeedbackText">问题或建议</label>
+          <textarea id="meFeedbackText" rows="6" maxlength="2000" placeholder="例如：点「我的 → 存储与缓存」后显示…，或者在什么机型上遇到什么问题" style="width:100%;margin-top:8px"></textarea>
+          <label for="meFeedbackContact" style="margin-top:12px">联系方式（选填）</label>
+          <input id="meFeedbackContact" type="text" maxlength="100" placeholder="邮箱 / 微信，方便作者回复" style="width:100%;margin-top:8px">
+          <p class="me-note" style="margin-top:10px">App 不会自动联网发送反馈；点下面的按钮后会保存到本机并复制内容，你再粘贴到 GitHub Issues 或发给作者。</p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+            <button type="button" class="btn btn-primary" id="meFeedbackBtn" onclick="submitMeFeedback()">保存并复制反馈</button>
+            <button type="button" class="btn btn-ghost" onclick="openMeDetail('contact')">查看联系作者</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 我的 → 通用详情页（常见问题 / 使用教程 / 联系作者 / 故障诊断 / 关于 / 协议 / 开源许可 / 备份） -->
+    <div class="page" id="page-me-detail">
+      <div class="me-page">
+        <div class="me-subhead">
+          <button type="button" class="me-back" onclick="showPage('me')" aria-label="返回我的">←</button>
+          <div><div class="me-subtitle" id="meDetailTitle">详情</div><div class="me-subdesc" id="meDetailSub"></div></div>
+        </div>
+        <div id="meDetailBody"></div>
+      </div>
     </div>
 
     <!-- 密钥 -->
@@ -1099,7 +1326,7 @@
   </div>
 </div>
 
-<script src="/app.js?v=344"></script>
+<script src="/app.js?v=345"></script>
 <!-- 手机底部4TAB -->
 <div class="bottom-nav">
   <div class="bottom-nav-item active" data-page="chat" onclick="showPage('chat',event)">
@@ -1114,9 +1341,9 @@
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
     书架
   </div>
-  <div class="bottom-nav-item" data-page="settings" onclick="showPage('settings',event)">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
-    工具
+  <div class="bottom-nav-item" data-page="me" onclick="showPage('me',event)">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+    我的
   </div>
 </div>
 
