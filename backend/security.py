@@ -11,7 +11,7 @@ from config import ROOT
 TOKEN_FILE = ROOT / "runtime_token.txt"
 _TOKEN_CACHE = None
 _LOOPBACK_CLIENTS = {"127.0.0.1", "localhost", "::1", "testclient", "::ffff:127.0.0.1"}
-_STATIC_PATHS = {"/style.css", "/app.js", "/sw.js", "/favicon.ico", "/logo.svg"}
+_STATIC_PATHS = {"/style.css", "/app.js", "/me.css", "/sw.js", "/favicon.ico", "/logo.svg"}
 _STATIC_PREFIXES = ("/fonts/", "/icons/", "/docs", "/redoc", "/openapi.json")
 
 

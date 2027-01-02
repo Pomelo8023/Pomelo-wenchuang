@@ -7,7 +7,8 @@ from urllib.parse import quote
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import PlainTextResponse, Response
 
-from config import PROJECTS_DIR, get_project_db, safe_project_name
+import config
+from config import safe_project_name
 from database import crud
 
 router = APIRouter()
@@ -15,7 +16,17 @@ router = APIRouter()
 
 def _get_canon_path(name: str):
     pname = safe_project_name(name)
-    return PROJECTS_DIR / pname / "story" / "state" / "canon.json"
+    return config.PROJECTS_DIR / pname / "story" / "state" / "canon.json"
+
+
+def _existing_db(name: str):
+    """只读导出绝不创建项目目录：项目或数据库不存在就返回 None。"""
+    pname = safe_project_name(name)
+    pdir = config.PROJECTS_DIR / pname
+    db = pdir / "story.db"
+    if not pdir.is_dir() or not db.is_file():
+        return None
+    return db
 
 
 # ===== 导出 TXT =====
@@ -23,8 +34,8 @@ def _get_canon_path(name: str):
 async def export_txt(name: str):
     """导出全书为 TXT"""
     safe = safe_project_name(name)
-    db_path = get_project_db(safe)
-    if not Path(db_path).exists():
+    db_path = _existing_db(safe)
+    if not db_path:
         raise HTTPException(404, "项目不存在")
     conn = crud.get_conn(db_path)
     try:
@@ -43,33 +54,14 @@ async def export_txt(name: str):
     return PlainTextResponse(txt, headers={"Content-Disposition": f"attachment; filename*=UTF-8''{filename}"})
 
 
-@router.get("/api/projects/{name}/export/{chapter}")
-async def export_chapter_txt(name: str, chapter: int):
-    """导出单章为 TXT"""
-    safe = safe_project_name(name)
-    db_path = get_project_db(safe)
-    if not Path(db_path).exists():
-        raise HTTPException(404, "项目不存在")
-    conn = crud.get_conn(db_path)
-    try:
-        row = conn.execute("SELECT title, content FROM chapters WHERE chapter=?", (chapter,)).fetchone()
-    finally:
-        conn.close()
-    if not row:
-        raise HTTPException(404, "章节不存在")
-    txt = f"{row['title'] or ''}\n\n{row['content'] or ''}"
-    filename = quote(f"{safe}_第{chapter}章.txt")
-    return PlainTextResponse(txt, headers={"Content-Disposition": f"attachment; filename*=UTF-8''{filename}"})
-
-
 @router.get("/api/projects/{name}/export/epub")
 async def export_epub(name: str):
     """导出全书为 EPUB"""
     import zipfile
     from io import BytesIO
     safe = safe_project_name(name)
-    db_path = get_project_db(safe)
-    if not Path(db_path).exists():
+    db_path = _existing_db(safe)
+    if not db_path:
         raise HTTPException(404, "项目不存在")
     with crud.db_session(db_path) as conn:
         rows = conn.execute("SELECT chapter, title, content FROM chapters ORDER BY chapter").fetchall()
@@ -170,8 +162,8 @@ async def export_pdf(name: str):
     from io import BytesIO
 
     safe = safe_project_name(name)
-    db_path = get_project_db(safe)
-    if not Path(db_path).exists():
+    db_path = _existing_db(safe)
+    if not db_path:
         raise HTTPException(404, "项目不存在")
     with crud.db_session(db_path) as conn:
         rows = conn.execute("SELECT chapter, title, content FROM chapters ORDER BY chapter").fetchall()
@@ -234,3 +226,22 @@ async def export_pdf(name: str):
     filename = quote(f"{safe}.pdf")
     return Response(buf.getvalue(), media_type='application/pdf',
                     headers={"Content-Disposition": f"attachment; filename*=UTF-8''{filename}"})
+
+
+@router.get("/api/projects/{name}/export/{chapter}")
+async def export_chapter_txt(name: str, chapter: int):
+    """导出单章为 TXT"""
+    safe = safe_project_name(name)
+    db_path = _existing_db(safe)
+    if not db_path:
+        raise HTTPException(404, "项目不存在")
+    conn = crud.get_conn(db_path)
+    try:
+        row = conn.execute("SELECT title, content FROM chapters WHERE chapter=?", (chapter,)).fetchone()
+    finally:
+        conn.close()
+    if not row:
+        raise HTTPException(404, "章节不存在")
+    txt = f"{row['title'] or ''}\n\n{row['content'] or ''}"
+    filename = quote(f"{safe}_第{chapter}章.txt")
+    return PlainTextResponse(txt, headers={"Content-Disposition": f"attachment; filename*=UTF-8''{filename}"})

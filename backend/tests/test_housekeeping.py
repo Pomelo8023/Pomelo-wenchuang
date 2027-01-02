@@ -175,6 +175,7 @@ def test_update_character_rename_no_substring_corruption_and_fk_to_id(monkeypatc
     monkeypatch.setattr(chapter_files, "get_project_db", lambda n: proj_root / safe_project_name(n) / "story.db")
     import main
     from routes import project as rp
+    monkeypatch.setattr(main, "PROJECTS_DIR", proj_root)
     monkeypatch.setattr(rp, "get_project_db", lambda n: proj_root / safe_project_name(n) / "story.db")
 
     db = proj_root / "测试书C" / "story.db"
@@ -269,6 +270,7 @@ def test_chat_edit_worker_crash_still_finishes_stream(monkeypatch, tmp_path):
     monkeypatch.setattr(chapter_files, "get_project_dir", lambda n: proj_root / safe_project_name(n))
     monkeypatch.setattr(chapter_files, "get_project_db", lambda n: proj_root / safe_project_name(n) / "story.db")
     import main
+    monkeypatch.setattr(main, "PROJECTS_DIR", proj_root)
     monkeypatch.setattr(main, "get_project_db", lambda n: proj_root / safe_project_name(n) / "story.db")
 
     db = proj_root / "测试书D" / "story.db"

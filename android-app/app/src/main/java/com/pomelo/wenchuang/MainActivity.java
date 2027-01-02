@@ -532,6 +532,13 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "暂不支持该下载链接", Toast.LENGTH_SHORT).show();
             return;
         }
+        // 只允许下载本机后端（127.0.0.1:当前端口）生成的文件，拒绝页面把下载重定向到外部主机
+        Uri parsed = Uri.parse(url);
+        if (!"http".equals(parsed.getScheme()) || !HOST.equals(parsed.getHost())
+                || (sServerPort > 0 && parsed.getPort() != sServerPort)) {
+            Toast.makeText(this, "只允许下载本机生成的文件", Toast.LENGTH_SHORT).show();
+            return;
+        }
         final String fileName = guessFileName(url, contentDisposition);
         Toast.makeText(this, "开始下载：" + fileName, Toast.LENGTH_SHORT).show();
         new Thread(() -> {

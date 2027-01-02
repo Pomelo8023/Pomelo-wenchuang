@@ -42,6 +42,7 @@ def test_outline_refuses_to_overwrite_written_book():
 def test_start_auto_resumes_from_first_missing_chapter(monkeypatch):
     """全书续写自动从第一处缺章接着写，不再按前端进度指针+1跳章。"""
     import main
+    monkeypatch.setattr(main, "_llm_providers_configured", lambda: True)
     _mk_book("guard-b", 2)
     called = {}
     monkeypatch.setattr(main, "spawn_engine_job",
@@ -58,6 +59,7 @@ def test_start_auto_resumes_from_first_missing_chapter(monkeypatch):
 
 def test_start_auto_resume_fills_gaps_and_skips_existing(monkeypatch):
     import main
+    monkeypatch.setattr(main, "_llm_providers_configured", lambda: True)
     _mk_book("guard-gap", 0)
     db = config.get_project_db("guard-gap")
     conn = sqlite3.connect(db)

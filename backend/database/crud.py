@@ -148,6 +148,9 @@ def get_progress(conn) -> dict:
 
 
 def update_progress(conn, **kwargs):
+    # 新库刚 init 完可能还没有 id=1 这一行：先补行再 UPDATE，避免静默更新 0 行
+    if not conn.execute("SELECT 1 FROM progress WHERE id=1").fetchone():
+        conn.execute("INSERT INTO progress (id) VALUES (1)")
     sets = ", ".join(f"{k}=?" for k in kwargs)
     conn.execute(f"UPDATE progress SET {sets} WHERE id=1", list(kwargs.values()))
     conn.commit()
@@ -543,3 +546,9 @@ def save_keys(keys: dict):
     current.update(converted)
     from json_io import atomic_write_json
     atomic_write_json(KEYS_FILE, current, indent=2)
+    # 密钥文件只给当前用户读写（Windows 上 chmod 能力有限，失败不影响保存）
+    try:
+        import os as _os
+        _os.chmod(str(KEYS_FILE), 0o600)
+    except OSError:
+        pass

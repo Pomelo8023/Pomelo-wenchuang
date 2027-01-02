@@ -503,6 +503,22 @@ function showPage(name, ev) {
   if (name === 'me-read') applyReadSettings();
 }
 
+function _bookChapters(p) {
+  const n = (p && p.written_chapters != null) ? p.written_chapters : (p ? p.current_chapter : 0);
+  return Number(n) || 0;
+}
+
+function _bookStatusText(p) {
+  const st = (p && p.status) || 'idle';
+  if (st === 'running') return '生成中';
+  if (st === 'completed') return '已完成';
+  if (st === 'error' || st === 'failed') return '出错';
+  if (st === 'blocked') return '已熔断';
+  if (st === 'paused') return '已暂停';
+  if (st === 'stopped') return '已停止';
+  return _bookChapters(p) > 0 ? '待续写' : '未开始';
+}
+
 async function loadProjects() {
   const r = await fetch('/api/projects');
   const projects = await r.json();
@@ -533,7 +549,7 @@ async function loadProjects() {
           ${p.last_error ? `<div class="project-error" title="${esc(p.last_error)}">${esc(p.last_error)}</div>` : ''}
         </div>
         <div class="project-actions">
-          <span class="badge ${p.status}" title="${esc(p.last_error || '')}">${p.status === 'running' ? '生成中' : p.status === 'completed' ? '已完成' : p.status === 'error' ? '出错' : p.status === 'blocked' ? '已熔断' : '已停止'}</span>
+          <span class="badge ${p.status}" title="${esc(p.last_error || '')}">${_bookStatusText(p)}</span>
           ${p.status === 'running' ? `<span onclick="event.stopPropagation();stopProject('${esc(p.name)}')" style="cursor:pointer;padding:4px" title="暂停">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg>
           </span>` : (p.status === 'stopped' || p.status === 'paused' || p.status === 'error' || p.status === 'failed' || p.status === 'blocked') ? `<span onclick="event.stopPropagation();startProject('${esc(p.name)}')" style="cursor:pointer;padding:4px" title="继续">
@@ -1677,7 +1693,7 @@ async function loadRead() {
   let html = '';
   if (last) {
     const pos = Number(localStorage.getItem('read_pos_' + last.name)) || 1;
-    const total = Number(last.current_chapter) || 0;
+    const total = _bookChapters(last);
     const pct = total ? Math.min(100, Math.round(pos / total * 100)) : 0;
     html += `<div class="read-continue" onclick="selectBook('${esc(last.name)}')">
         <div class="rc-label">继续阅读</div>
@@ -1688,13 +1704,13 @@ async function loadRead() {
   }
   html += '<div class="read-shelf-label">全部作品</div>';
   html += projects.map(p => {
-    const total = Number(p.current_chapter) || 0;
+    const total = _bookChapters(p);
     const posed = Number(localStorage.getItem('read_pos_' + p.name)) || 0;
     const pct = total && posed ? Math.min(100, Math.round(posed / total * 100)) : 0;
     return `<div class="shelf-book" onclick="selectBook('${esc(p.name)}')">
         <div class="sb-main">
           <div class="sb-title">${esc(p.title || p.name)}</div>
-          <div class="sb-meta">${total} 章 · ${p.status === 'running' ? '生成中' : '已停止'}</div>
+          <div class="sb-meta">${total} 章 · ${_bookStatusText(p)}</div>
         </div>
         <div class="sb-progress"><i style="width:${pct}%"></i></div>
       </div>`;
@@ -4232,6 +4248,14 @@ async function runTask(btnKey, label, fn) {
   }
 }
 
+function _importDoneText(r, n) {
+  let msg = `已导入 ${n} 章`;
+  const rec = String((r && r.reconstruct) || '');
+  if (rec.indexOf('未配置模型密钥') === 0) msg += '；未配置模型密钥，AI 角色/设定重建暂未执行，正文可直接阅读。';
+  else if (rec.indexOf('失败') === 0) msg += '（设定自动重建未完成，不影响阅读；可稍后在设定页重试）';
+  return msg;
+}
+
 async function runImport() {
   const text = document.getElementById('importText').value.trim();
   if (!text) return toast('先粘贴内容');
@@ -4243,8 +4267,8 @@ async function runImport() {
   }));
   if (!r) { out.textContent = '导入失败，请重试'; return; }
   const n = r.imported_chapters || 0;
-  out.textContent = n ? `已导入 ${n} 章` : '没识别到章节，确认正文里有「第1章」这样的标题';
-  if (n) { toast('导入完成：' + n + ' 章'); document.getElementById('importText').value = ''; }
+  out.textContent = n ? _importDoneText(r, n) : '没识别到章节，确认正文里有「第1章」这样的标题';
+  if (n) { toast('导入完成：' + n + ' 章'); document.getElementById('importText').value = ''; loadProjects(); }
 }
 async function uploadFile() {
   const f = document.getElementById('importFile').files[0];
@@ -4260,8 +4284,8 @@ async function uploadFile() {
     const resp = await fetch('/api/import-file', {method: 'POST', body: fd});
     const r = await resp.json().catch(() => ({}));
     if (!resp.ok) throw new Error(r.detail || r.error || ('HTTP ' + resp.status));
-    out.textContent = r.error ? ('导入失败：' + r.error) : `已导入 ${r.imported_chapters || 0} 章`;
-    if (!r.error) toast('文件导入完成');
+    out.textContent = r.error ? ('导入失败：' + r.error) : _importDoneText(r, r.imported_chapters || 0);
+    if (!r.error) { toast('文件导入完成'); loadProjects(); }
   } catch (e) {
     out.textContent = '上传失败：' + e.message;
   }

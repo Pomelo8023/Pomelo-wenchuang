@@ -144,6 +144,7 @@ def test_start_gate_passes_after_saving_ai_settings(monkeypatch):
     from routes import project as project_routes
 
     monkeypatch.setattr(main, "spawn_engine_job", lambda *a, **kw: None)
+    monkeypatch.setattr(main, "_llm_providers_configured", lambda: True)
     c = _client()
     assert c.post("/api/projects", json={"name": "gate-book", "title": "gate-book"}).status_code == 200
 

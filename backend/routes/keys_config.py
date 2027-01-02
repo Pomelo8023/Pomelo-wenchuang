@@ -67,14 +67,17 @@ async def test_key_slot(req: dict = None):
         raise HTTPException(404, f"槽{slot} 没配齐地址/模型/密钥")
     extra = llm._extra_payload(base_url, llm._load_behavior(keys, slot))
     t0 = _t.time()
+    # 真实网络请求可能跑十几秒：放到线程里等，别卡住整个事件循环
+    def _do_post():
+        return _rq.post(f"{base_url}/chat/completions",
+                        headers={"Authorization": f"Bearer {api_key}"},
+                        json={"model": model, "max_tokens": 200, "temperature": 0.7,
+                              "messages": [{"role": "user",
+                                            "content": "用一句大白话写：外卖员把汤洒了，客人骂他。只给正文。"}],
+                              **extra},
+                        timeout=(10, 120))
     try:
-        r = _rq.post(f"{base_url}/chat/completions",
-                     headers={"Authorization": f"Bearer {api_key}"},
-                     json={"model": model, "max_tokens": 200, "temperature": 0.7,
-                           "messages": [{"role": "user",
-                                         "content": "用一句大白话写：外卖员把汤洒了，客人骂他。只给正文。"}],
-                           **extra},
-                     timeout=(10, 120))
+        r = await asyncio.to_thread(_do_post)
     except Exception as e:
         raise HTTPException(502, f"连不上：{str(e)[:100]}")
     ms = int((_t.time() - t0) * 1000)

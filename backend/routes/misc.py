@@ -50,12 +50,18 @@ async def writing_calendar():
 async def stats(project: str):
     """获取数据统计：每章字数/每章评分"""
     project = safe_project_name(project)
-    proj_dir = PROJECTS_DIR / project
+    import config as _cfg
+    proj_dir = _cfg.PROJECTS_DIR / project
+    if not proj_dir.is_dir():
+        raise HTTPException(404, "项目不存在，请从书架重新进入或新建一本书")
 
     chapters = []
     try:
-        # 从数据库读章节，包括 review_score
-        conn = crud.get_conn(get_project_db(project))
+        # 从数据库读章节，包括 review_score（只读已有库，不因查询顺手建目录/建库）
+        db_file = proj_dir / "story.db"
+        if not db_file.is_file():
+            raise FileNotFoundError("story.db 不存在")
+        conn = crud.get_conn(db_file)
         rows = conn.execute("SELECT chapter, title, word_count, review_score FROM chapters ORDER BY chapter").fetchall()
         for row in rows:
             chapters.append({

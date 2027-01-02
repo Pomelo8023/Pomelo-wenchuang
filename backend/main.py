@@ -724,6 +724,12 @@ async def reject_cleared_project(request: Request, call_next):
             if pname in _CLEARED_PROJECTS:
                 msg = "项目不存在或已被删除"
                 return JSONResponse({"detail": msg, "error": msg}, status_code=404)
+            # 只读/写入项目接口统一先确认项目目录真实存在：
+            # 否则章节/进度/导出等路由里的 get_project_db() 会 mkdir，把误访问或残留请求
+            # 变成一本“凭空出现的空书”。只有 POST /api/projects 负责新建项目。
+            if not (PROJECTS_DIR / pname).is_dir():
+                msg = "项目不存在，请从书架重新进入或新建一本书"
+                return JSONResponse({"detail": msg, "error": msg}, status_code=404)
     return await call_next(request)
 
 
@@ -966,9 +972,26 @@ async def list_projects():
         if not db.exists():
             continue
         conn = None
+        written_chapters = 0
+        latest_chapter = 0
+        meta_title = ""
         try:
             conn = crud.get_conn(db)
             p = crud.get_progress(conn)
+            # 书架展示用真实已落库章数：导入书/手工写库的书不一定推进度指针
+            try:
+                _crow = conn.execute(
+                    "SELECT COUNT(*), COALESCE(MAX(chapter),0) FROM chapters "
+                    "WHERE TRIM(COALESCE(content,'')) <> ''"
+                ).fetchone()
+                written_chapters = int(_crow[0] or 0)
+                latest_chapter = int(_crow[1] or 0)
+            except Exception as _exc:
+                _diag.swallow(__name__, _exc)
+            try:
+                meta_title = str(crud.get_meta(conn).get("title") or "").strip()
+            except Exception as _exc:
+                _diag.swallow(__name__, _exc)
         except Exception as _exc:
             # 单个残留的空库/坏库不能让整个书架 500
             _diag.swallow(__name__, _exc, f"跳过未初始化或损坏的项目库：{d.name}")
@@ -979,26 +1002,30 @@ async def list_projects():
                     conn.close()
                 except Exception as _exc:
                     _diag.swallow(__name__, _exc)
-        # title从canon.json读
+        # 书名优先 canon.json；没有 canon 时回退 project_meta（导入接口写入的书名）
         canon_path = d / "story" / "state" / "canon.json"
-        title = d.name
+        title = ""
         if canon_path.exists():
             try:
                 canon = json.loads(canon_path.read_text(encoding="utf-8"))
-                title = canon.get("title", d.name)
+                if isinstance(canon, dict):
+                    title = str(canon.get("title") or "").strip()
             except Exception as _exc:
                 _diag.swallow(__name__, _exc)
+        title = title or meta_title or d.name
         result.append({
             "name": d.name,
             "title": title,
             "status": p.get("status", "idle"),
             "current_chapter": p.get("current_chapter", 0),
             "total_chapters": p.get("total_chapters", 0),
+            "written_chapters": written_chapters,
+            "latest_chapter": latest_chapter,
             # 把中断原因带到列表上，否则界面只能显示一个没有理由的"已停止"
             "current_step": p.get("current_step", ""),
             "last_error": p.get("last_error", ""),
         })
-    result.sort(key=lambda x: (x["status"] != "running", -int(x["current_chapter"] or 0)))
+    result.sort(key=lambda x: (x["status"] != "running", -int(x["current_chapter"] or 0), -int(x.get("written_chapters") or 0)))
     return result
 
 
@@ -1163,6 +1190,24 @@ async def delete_project(name: str):
 
 
 # ===== 生成 =====
+def _llm_providers_configured() -> bool:
+    """开写前检查是否至少有一个可用模型槽（BASE_URL/MODEL/API_KEY 齐全）。"""
+    try:
+        from engine import llm
+        return bool(llm._build_providers(crud.load_keys())[0])
+    except Exception:
+        return False
+
+
+def _require_existing_db(project_name: str):
+    """按项目名取数据库路径；项目不存在直接 404，绝不顺手 mkdir 出一本空书。"""
+    pname = safe_project_name(project_name)
+    pdir = PROJECTS_DIR / pname
+    if not pdir.is_dir():
+        raise HTTPException(404, "项目不存在，请从书架重新进入或新建一本书")
+    return pdir / "story.db"
+
+
 @app.post("/api/generate/start")
 async def start_generate(req: GenerateRequest):
     try:
@@ -1302,6 +1347,13 @@ async def start_generate(req: GenerateRequest):
                 status_code=409,
                 detail=f"《{other_name}》正在生成中，同一时间只运行一本书；请等它完成或先点暂停后再开始《{pname}》。",
             )
+
+    # 开写前最后一道预检：没配置密钥就别起后台线程再失败，直接告诉用户去哪里配
+    if not _llm_providers_configured():
+        raise HTTPException(
+            status_code=400,
+            detail="尚未配置模型 API Key：请先到「我的 → AI 模型与密钥」填写并保存（或配置自己的 OpenAI 兼容接口）后再开始创作。",
+        )
 
     spawn_engine_job(pname, req.total_chapters, start_chapter, req.end_chapter,
                      on_event=on_event, skip_existing=auto_resume,
@@ -1762,9 +1814,13 @@ async def styleguide_extract(req: StyleReq):
     guide = extract_style_guide(req.text)
     if req.project:
         try:
-            conn = crud.get_conn(get_project_db(req.project))
-            crud.update_meta(conn, style=guide)
-            conn.close()
+            pname = safe_project_name(req.project)
+            pdir = PROJECTS_DIR / pname
+            db = pdir / "story.db"
+            if pdir.is_dir() and db.is_file():
+                conn = crud.get_conn(db)
+                crud.update_meta(conn, style=guide)
+                conn.close()
         except Exception as _exc:
             _diag.swallow(__name__, _exc)
     return {"guide": guide}
@@ -1779,7 +1835,7 @@ class CoverReq(BaseModel):
 
 
 @app.post("/api/cover/generate")
-async def generate_cover(req: CoverReq):
+def generate_cover(req: CoverReq):
     """用 Agnes Image 生成网文封面（3:4 竖版）"""
     import requests
     keys = {}
@@ -1880,7 +1936,7 @@ def radar():
 
 # ===== research_web：真上网搜 =====
 @app.get("/api/research")
-async def research(q: str):
+def research(q: str):
     """真上网搜热门题材（DuckDuckGo免费）"""
     import urllib.request, urllib.parse, re
     query = urllib.parse.quote(f"2026 网文 热门题材 番茄 起点 {q}")
@@ -1916,7 +1972,10 @@ async def chat_ai(req: ChatReq):
     if req.project:
         try:
             pname = safe_project_name(req.project)
-            db = get_project_db(pname)
+            pdir = PROJECTS_DIR / pname
+            if not pdir.is_dir():
+                raise ValueError("项目不存在，跳过项目上下文")
+            db = pdir / "story.db"
             from database import crud
             conn = crud.get_conn(db)
             meta = crud.get_meta(conn)
@@ -1926,8 +1985,7 @@ async def chat_ai(req: ChatReq):
             
             # 读取设定文件（统一用绝对路径）
             import os, json
-            from config import get_project_dir
-            proj_dir = str(get_project_dir(pname))
+            proj_dir = str(pdir)
             canon_path = os.path.join(proj_dir, "story", "state", "canon.json")
             if os.path.exists(canon_path):
                 with open(canon_path, 'r', encoding='utf-8') as f:
@@ -2533,8 +2591,32 @@ class ImportReq(BaseModel):
 @app.post("/api/import")
 def import_novel(req: ImportReq):
     """导入已有小说：自动切分章节、建项目、提取人物"""
-    import re
-    db_path = get_project_db(req.project)
+    import re as _re
+    import shutil as _shutil
+    pname = safe_project_name(req.project)
+    pdir = PROJECTS_DIR / pname
+    dir_existed = pdir.is_dir()
+
+    # 先切分校验，再动数据库：识别不到章节时不留下空项目目录
+    title = (req.title or req.project or pname).strip() or pname
+    parts = _re.split(r'(?=第[一二三四五六七八九十百千零两\d]+章)', req.content or "")
+    chapters = [part.strip() for part in parts if len(part.strip()) > 50]
+    parsed = []
+    used_nums = set()
+    for idx, ch_text in enumerate(chapters, 1):
+        lines = ch_text.split('\n', 1)
+        head = lines[0].strip()
+        ch_content = lines[1].strip() if len(lines) > 1 else ch_text
+        num = parse_chapter_no(head, idx)
+        while num in used_nums:
+            num += 1
+        used_nums.add(num)
+        ch_title = _re.sub(r'^第[一二三四五六七八九十百千零两\d]+章\s*', '', head)[:30] or f"第{num}章"
+        parsed.append((num, ch_title, ch_content))
+    if not parsed:
+        raise HTTPException(400, "没有识别到章节：请确认文本里有“第X章”这样的章节标题")
+
+    db_path = get_project_db(pname)
     if not Path(db_path).exists():
         crud.init_db(db_path)
     # 防覆盖：导入按章节号 UPSERT，往已有正文的书里导入会直接顶掉旧章节
@@ -2546,78 +2628,101 @@ def import_novel(req: ImportReq):
             if int(_row[0] or 0) > 0:
                 raise HTTPException(
                     status_code=409,
-                    detail=(f"《{req.project}》已经有 {_row[0]} 章正文，导入会按章节号覆盖同名章节。"
+                    detail=(f"《{pname}》已经有 {_row[0]} 章正文，导入会按章节号覆盖同名章节。"
                             f"请导进一个新项目，或确认 force 后再导。"),
                 )
         except HTTPException:
             raise
         except Exception as _exc:
             _diag.swallow(__name__, _exc)
+
     conn = crud.get_conn(db_path)
-    crud.update_meta(conn, title=req.title)
+    crud.update_meta(conn, title=title)
     # 整本导入原子化：中途出错不留半本
     conn.begin_atomic("import")
-
-    # 按"第X章"切分
-    parts = re.split(r'(?=第[一二三四五六七八九十百千零两\d]+章)', req.content)
-    chapters = [p.strip() for p in parts if len(p.strip()) > 50]
-    parsed = []
-    used_nums = set()
     try:
-        for idx, ch_text in enumerate(chapters, 1):
-            lines = ch_text.split('\n', 1)
-            head = lines[0].strip()
-            ch_content = lines[1].strip() if len(lines) > 1 else ch_text
-            num = parse_chapter_no(head, idx)
-            while num in used_nums:
-                num += 1
-            used_nums.add(num)
-            ch_title = re.sub(r'^第[一二三四五六七八九十百千零两\d]+章\s*', '', head)[:30] or f"第{num}章"
-            parsed.append((num, ch_title, ch_content))
+        for num, ch_title, ch_content in parsed:
             crud.save_chapter(conn, num, ch_title, ch_content)
         conn.end_atomic(True)
     except Exception:
         conn.end_atomic(False)
+        try:
+            conn.close()
+        except Exception:
+            pass
+        if not dir_existed:
+            _shutil.rmtree(pdir, ignore_errors=True)
         raise
 
     imported = len(parsed)
-    if imported == 0:
-        conn.close()
-        raise HTTPException(400, "没有识别到章节：请确认文本里有“第X章”这样的章节标题")
+    last_ch = max(used_nums) if used_nums else imported
+    # 同步进度：导入后的书在书架/设定页都应显示真实章数，而不是 0 章 / 默认 100 章
+    try:
+        crud.update_progress(conn, current_chapter=last_ch,
+                             total_chapters=max(last_ch, imported),
+                             status="idle", current_step="", last_error="")
+    except Exception as _exc:
+        _diag.swallow(__name__, _exc)
+    # 同步书名到 canon.json：书架、导出、设定页统一读这份，避免只认项目名
+    try:
+        cpath = pdir / "story" / "state" / "canon.json"
+        cpath.parent.mkdir(parents=True, exist_ok=True)
+        canon = {}
+        if cpath.exists():
+            try:
+                canon = json.loads(cpath.read_text(encoding="utf-8")) or {}
+            except Exception:
+                canon = {}
+        if not isinstance(canon, dict):
+            canon = {}
+        canon["title"] = title
+        cpath.write_text(json.dumps(canon, ensure_ascii=False, indent=2), encoding="utf-8")
+    except Exception as _exc:
+        _diag.swallow(__name__, _exc)
 
-    # 逆向重建设定：自动提取人物/事件（前5章）
+    # 逆向重建设定：自动提取人物/事件（前5章）；没配密钥就不白跑一次必然失败的请求
     reconstruct = "成功"
     try:
-        from engine.llm import chat
-        for num, _title, ch_content in parsed[:5]:
-            brief = f"从以下章节提取人物和事件：\n{ch_content[:2000]}"
-            result = chat(messages=[{"role": "user", "content": brief + "\n输出JSON：{\"characters\":[], \"events\":[]}"}], temperature=0.3, max_tokens=500, fast=True)
-            try:
-                data = json.loads(result)
-                for c in data.get("characters", []):
-                    cname = c.get("name", "")
-                    if not cname:
-                        continue
-                    crud.upsert_character(conn, {
-                        "id": f"char_{cname}",
-                        "name": cname,
-                        "aliases": "[]",
-                        "role_type": c.get("role_type", "support"),
-                        "realm": "", "personality": "", "abilities": "[]",
-                        "state": c.get("state", ""),
-                        "first_chapter": num, "last_chapter": num, "notes": "",
-                    })
-                for e in data.get("events", []):
-                    crud.add_event(conn, chapter=num, etype=e.get("type", "plot"),
-                                   summary=e.get("summary", ""))
-            except Exception as _exc:
-                _diag.swallow(__name__, _exc)
-    except Exception as e:
-        reconstruct = f"失败: {e}"
-    finally:
+        from engine import llm as _llm_mod
+        _providers = _llm_mod._build_providers(crud.load_keys())[0]
+    except Exception:
+        _providers = []
+    if not _providers:
+        reconstruct = "未配置模型密钥：正文已导入，可正常阅读和手动编辑；配置模型密钥后可启用 AI 重建设定。"
         conn.close()
+    else:
+        try:
+            from engine.llm import chat
+            for num, _title, ch_content in parsed[:5]:
+                brief = f"从以下章节提取人物和事件：\n{ch_content[:2000]}"
+                result = chat(messages=[{"role": "user", "content": brief + "\n输出JSON：{\"characters\":[], \"events\":[]}"}], temperature=0.3, max_tokens=500, fast=True)
+                try:
+                    data = json.loads(result)
+                    for c in data.get("characters", []):
+                        cname = c.get("name", "")
+                        if not cname:
+                            continue
+                        crud.upsert_character(conn, {
+                            "id": f"char_{cname}",
+                            "name": cname,
+                            "aliases": "[]",
+                            "role_type": c.get("role_type", "support"),
+                            "realm": "", "personality": "", "abilities": "[]",
+                            "state": c.get("state", ""),
+                            "first_chapter": num, "last_chapter": num, "notes": "",
+                        })
+                    for e in data.get("events", []):
+                        crud.add_event(conn, chapter=num, etype=e.get("type", "plot"),
+                                       summary=e.get("summary", ""))
+                except Exception as _exc:
+                    _diag.swallow(__name__, _exc)
+        except Exception as e:
+            reconstruct = f"失败: {e}"
+        finally:
+            conn.close()
 
-    return {"imported_chapters": imported, "project": req.project, "reconstruct": reconstruct}
+    return {"imported_chapters": imported, "project": pname,
+            "title": title, "reconstruct": reconstruct}
 
 # ===== EPUB/PDF 上传导入 =====
 from fastapi import UploadFile, File
@@ -2825,7 +2930,7 @@ class DeslopReq(BaseModel):
 def deslop_chapter(req: DeslopReq):
     """对已有章节做深度去AI味重写"""
     from engine.llm import chat
-    db_path = get_project_db(req.project)
+    db_path = _require_existing_db(req.project)
     conn = crud.get_conn(db_path)
     row = crud.get_chapter(conn, req.chapter)
     if not row:
@@ -2896,7 +3001,7 @@ class ReviewReq(BaseModel):
 def review_chapter(req: ReviewReq):
     """对已有章节做深度审稿：节奏/爽点/AI味/人物/伏笔"""
     from engine.llm import chat
-    db_path = get_project_db(req.project)
+    db_path = _require_existing_db(req.project)
     conn = crud.get_conn(db_path)
     row = crud.get_chapter(conn, req.chapter)
     if not row:
@@ -2950,7 +3055,7 @@ async def get_chapter_audit(name: str, chapter: int):
 async def run_chapter_audit(req: ReviewReq):
     """对指定章节跑一次完整 39 维审计（写作台/优化台之外的手动入口）"""
     from engine import auditor
-    db_path = get_project_db(req.project)
+    db_path = _require_existing_db(req.project)
     conn = crud.get_conn(db_path)
     row = crud.get_chapter(conn, req.chapter)
     prev = crud.get_chapter(conn, req.chapter - 1) if req.chapter > 1 else None
@@ -3032,7 +3137,7 @@ def _sse_frame(text: str) -> str:
 async def chat_edit(req: ChatEditReq):
     """流式对话改稿"""
     safe_proj = safe_project_name(req.project)
-    db_path = get_project_db(safe_proj)
+    db_path = _require_existing_db(safe_proj)
     conn = crud.get_conn(db_path)
     try:
         row = crud.get_chapter(conn, req.chapter)
