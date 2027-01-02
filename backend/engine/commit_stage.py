@@ -104,15 +104,69 @@ def persist_foreshadows(conn, *, project_name: str, chapter: int, pp: dict, beat
     return n_new, n_resolved
 
 
+def rollback_romance_chapter(conn, chapter: int) -> int:
+    """回滚某章在感情线上加过的 delta（重写旧章前调用，幂等）。返回回滚的记录数。"""
+    try:
+        rows = conn.execute(
+            "SELECT relationship_id, delta FROM relationship_changes WHERE chapter = ?",
+            (int(chapter),),
+        ).fetchall()
+    except Exception:
+        return 0
+    if not rows:
+        return 0
+    affected = set()
+    for r in rows:
+        rid = int(r["relationship_id"] or 0)
+        delta = int(r["delta"] or 0)
+        affected.add(rid)
+        if rid and delta:
+            conn.execute("UPDATE relationships SET strength = strength - ? WHERE id = ?", (delta, rid))
+    conn.execute("DELETE FROM relationship_changes WHERE chapter = ?", (int(chapter),))
+    for rid in affected:
+        left = conn.execute(
+            "SELECT COUNT(*) c, MAX(chapter) mc FROM relationship_changes WHERE relationship_id = ?",
+            (rid,),
+        ).fetchone()
+        if left and int(left["c"] or 0) > 0:
+            conn.execute("UPDATE relationships SET last_chapter = ? WHERE id = ?", (left["mc"], rid))
+        else:
+            rel = conn.execute(
+                "SELECT first_chapter FROM relationships WHERE id = ?", (rid,)
+            ).fetchone()
+            if rel and int(rel["first_chapter"] or 0) == int(chapter):
+                conn.execute("DELETE FROM relationships WHERE id = ?", (rid,))
+            elif rel:
+                conn.execute(
+                    "UPDATE relationships SET last_chapter = COALESCE(first_chapter, last_chapter) WHERE id = ?",
+                    (rid,),
+                )
+    conn.commit()
+    return len(rows)
+
+
 def persist_romance(conn, *, chapter: int, pp: dict, emit) -> int:
-    """感情线写入：统一用真实 entities.id 作为关系外键，姓名顺序归一防反向重复。"""
+    """感情线写入：统一用真实 entities.id 作为关系外键，姓名顺序归一防反向重复。
+
+    每笔变化按章记到 relationship_changes；重写同一章时先回滚旧 delta 再记新 delta，
+    避免“重写一次好感度就多累加一次”。
+    """
     emit({"type": "step", "chapter": chapter, "msg": "开始处理感情线..."})
+    try:
+        rb_n = rollback_romance_chapter(conn, chapter)
+        if rb_n:
+            emit({"type": "step", "chapter": chapter, "msg": f"已回滚本章旧感情线变化 {rb_n} 条"})
+    except Exception as _e_rb:
+        emit({"type": "warning", "chapter": chapter, "msg": f"感情线旧变化回滚失败：{str(_e_rb)[:60]}"})
     romance_changes = pp.get("romance_changes", []) or []
     if romance_changes:
         for rc in romance_changes:
             e1 = str(rc.get("entity1") or "").strip()
             e2 = str(rc.get("entity2") or "").strip()
-            delta = rc.get("strength_delta", 0)
+            try:
+                delta = int(rc.get("strength_delta", 0) or 0)
+            except (TypeError, ValueError):
+                delta = 0
             if not e1 or not e2:
                 continue
             if e1.startswith("char_") or e2.startswith("char_") or e1.isdigit() or e2.isdigit():
@@ -126,13 +180,19 @@ def persist_romance(conn, *, chapter: int, pp: dict, emit) -> int:
                 (cid1, cid2),
             ).fetchone()
             if existing:
+                relation_id = int(existing["id"])
                 new_strength = existing["strength"] + delta
                 conn.execute(
                     "UPDATE relationships SET strength = ?, last_chapter = ? WHERE id = ?",
-                    (new_strength, chapter, existing["id"]),
+                    (new_strength, chapter, relation_id),
                 )
             else:
-                crud.add_relationship(conn, e1, e2, "lover", delta, chapter)
+                relation_id = crud.add_relationship(conn, e1, e2, "lover", delta, chapter)
+            if delta:
+                conn.execute(
+                    "INSERT INTO relationship_changes (chapter, relationship_id, delta) VALUES (?, ?, ?)",
+                    (int(chapter), int(relation_id), int(delta)),
+                )
         conn.commit()
         emit({"type": "step", "chapter": chapter, "msg": f"感情线更新：{len(romance_changes)} 条变化"})
     return len(romance_changes)

@@ -71,6 +71,17 @@ CREATE TABLE IF NOT EXISTS relationships (
     last_chapter INTEGER
 );
 
+-- 感情线/关系变化明细（按章记账：重写旧章时先回滚该章 delta，避免强度重复累加）
+CREATE TABLE IF NOT EXISTS relationship_changes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    chapter INTEGER NOT NULL,
+    relationship_id INTEGER NOT NULL,
+    delta INTEGER DEFAULT 0,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_rel_changes_chapter ON relationship_changes(chapter);
+CREATE INDEX IF NOT EXISTS idx_rel_changes_rel ON relationship_changes(relationship_id);
+
 -- 伏笔契约
 CREATE TABLE IF NOT EXISTS foreshadow_contracts (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

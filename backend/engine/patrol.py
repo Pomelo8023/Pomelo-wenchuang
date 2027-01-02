@@ -7,16 +7,10 @@ import json
 from engine.llm import chat
 
 
-def patrol_recent(conn, up_to_chapter: int, lookback: int = 10) -> list:
-    """取最近 lookback 章内容，LLM 找矛盾。返回问题字符串列表。"""
-    rows = conn.execute(
-        "SELECT chapter, title, content FROM chapters WHERE chapter <= ? ORDER BY chapter DESC LIMIT ?",
-        (up_to_chapter, lookback)
-    ).fetchall()
+def _patrol_rows(rows) -> list:
+    """给一组章节行做跨章矛盾巡检，返回问题字符串列表。"""
     if len(rows) < 2:
         return []
-    rows = list(reversed(rows))
-
     excerpts = []
     for r in rows:
         # 每章取前 400 字，控制 token
@@ -42,3 +36,30 @@ def patrol_recent(conn, up_to_chapter: int, lookback: int = 10) -> list:
         return [str(i)[:80] for i in issues if i]
     except Exception:
         return []
+
+
+def patrol_recent(conn, up_to_chapter: int, lookback: int = 10) -> list:
+    """取最近 lookback 章内容，LLM 找矛盾。返回问题字符串列表。"""
+    rows = conn.execute(
+        "SELECT chapter, title, content FROM chapters WHERE chapter <= ? ORDER BY chapter DESC LIMIT ?",
+        (up_to_chapter, lookback)
+    ).fetchall()
+    rows = list(reversed(rows))
+    return _patrol_rows(rows)
+
+
+def patrol_range(conn, start_chapter: int, end_chapter: int, max_chapters: int = 10) -> list:
+    """巡检指定区间（从重写章开始的紧邻下游，最多 max_chapters 章），用于重写后自动复查。"""
+    try:
+        start_i, end_i = int(start_chapter), int(end_chapter)
+        limit_i = max(2, min(int(max_chapters or 10), 20))
+    except (TypeError, ValueError):
+        return []
+    if end_i < start_i:
+        return []
+    rows = conn.execute(
+        "SELECT chapter, title, content FROM chapters WHERE chapter >= ? AND chapter <= ? "
+        "ORDER BY chapter ASC LIMIT ?",
+        (start_i, end_i, limit_i)
+    ).fetchall()
+    return _patrol_rows(rows)

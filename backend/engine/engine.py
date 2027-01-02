@@ -2177,6 +2177,33 @@ def run_engine(project_name: str, total_chapters: int, on_event=None, stop_event
                         except Exception as e:
                             emit({"type": "warning", "chapter": chapter, "msg": f"向量索引写入失败: {str(e)[:80]}"})
 
+                    # 重写旧章后自动巡检紧邻下游章节（含重写章共最多 10 章片段），避免旧记忆与新章打架无人发现
+                    if locals().get("_was_existing_chapter") and toggles.get("auto_patrol", True):
+                        try:
+                            _max_ch_rw = int(conn.execute(
+                                "SELECT COALESCE(MAX(chapter),0) FROM chapters").fetchone()[0] or 0)
+                            if _max_ch_rw > chapter:
+                                _rw_to = min(_max_ch_rw, chapter + 9)
+                                emit({"type": "step", "chapter": chapter,
+                                      "msg": f"重写完成：自动巡检下游章节（第{chapter}-{_rw_to}章）..."})
+                                from engine.patrol import patrol_range as _patrol_range
+                                _rw_issues = _patrol_range(conn, chapter, _rw_to, max_chapters=10)
+                                if _rw_issues:
+                                    _rw_pmsg = (f"重写后下游巡检发现 {len(_rw_issues)} 处可能矛盾："
+                                                + "；".join(_rw_issues[:3]))
+                                    emit({"type": "warning", "chapter": chapter, "msg": _rw_pmsg[:180]})
+                                    try:
+                                        from engine import incidents as _inc_rwp
+                                        _inc_rwp.log(proj_dir, "REWRITE_PATROL", _rw_pmsg[:200], "warn", chapter)
+                                    except Exception as _exc_rwp:
+                                        _diag.swallow(__name__, _exc_rwp)
+                                else:
+                                    emit({"type": "step", "chapter": chapter,
+                                          "msg": f"重写后下游巡检未发现明显矛盾（第{chapter}-{_rw_to}章，最多抽查10章）"})
+                        except Exception as _exc_pat:
+                            emit({"type": "warning", "chapter": chapter,
+                                  "msg": f"重写后下游巡检失败：{str(_exc_pat)[:60]}"})
+
                     # 真实 token 用量：来自本章所有 LLM 调用的 usage 累计（无 usage 的网关才按字数估算并标注）
                     _tsnap = {}
                     try:

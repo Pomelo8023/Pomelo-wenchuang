@@ -369,13 +369,16 @@ def add_relationship(conn, e1: str, e2: str, rtype: str, strength: int, chapter:
             SET strength = strength + ?, last_chapter = ?
             WHERE id = ?
         """, (strength, chapter, existing["id"]))
+        conn.commit()
+        return int(existing["id"])
     else:
         # 新增关系
-        conn.execute("""
+        cur = conn.execute("""
             INSERT INTO relationships (entity1_id, entity2_id, relation_type, strength, first_chapter, last_chapter)
             VALUES (?, ?, ?, ?, ?, ?)
         """, (row1_id, row2_id, rtype, strength, chapter, chapter))
-    conn.commit()
+        conn.commit()
+        return int(cur.lastrowid)
 
 
 def list_relationships(conn) -> list[dict]:

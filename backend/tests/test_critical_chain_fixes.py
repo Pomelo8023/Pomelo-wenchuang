@@ -212,3 +212,94 @@ def test_duplicate_fix_only_once_per_draft(monkeypatch):
     d2 = d1 + "改过"
     eng._try_fix_duplicates_once(state, "p", d2, ["段落复读"], {}, {}, 1, lambda *a: None)
     assert calls["n"] == 2
+
+
+def test_romance_strength_rolls_back_when_chapter_rewritten(tmp_path):
+    from database import crud
+    from engine import commit_stage as cs
+    db = tmp_path / "romance.db"
+    crud.init_db(db)
+    conn = crud.get_conn(db)
+    emit = lambda e: None
+    try:
+        cs.persist_romance(conn, chapter=1, pp={"romance_changes": [
+            {"entity1": "林川", "entity2": "沈月", "strength_delta": 10}]}, emit=emit)
+        cs.persist_romance(conn, chapter=2, pp={"romance_changes": [
+            {"entity1": "林川", "entity2": "沈月", "strength_delta": 5}]}, emit=emit)
+        rel = crud.list_relationships(conn)[0]
+        assert rel["strength"] == 15 and rel["last_chapter"] == 2
+
+        # 重写第2章：先回滚旧 +5，再记新 -3 → 10 - 3 = 7，而不是 15 - 3 = 12
+        cs.persist_romance(conn, chapter=2, pp={"romance_changes": [
+            {"entity1": "林川", "entity2": "沈月", "strength_delta": -3}]}, emit=emit)
+        rel = crud.list_relationships(conn)[0]
+        assert rel["strength"] == 7
+        rows = conn.execute("SELECT chapter, delta FROM relationship_changes WHERE chapter=2").fetchall()
+        assert [(r["chapter"], r["delta"]) for r in rows] == [(2, -3)]
+
+        # 再重写第2章且不再有感情变化 → 回到第1章后的 10
+        cs.persist_romance(conn, chapter=2, pp={"romance_changes": []}, emit=emit)
+        rel = crud.list_relationships(conn)[0]
+        assert rel["strength"] == 10 and rel["last_chapter"] == 1
+        assert conn.execute("SELECT COUNT(*) FROM relationship_changes WHERE chapter=2").fetchone()[0] == 0
+    finally:
+        conn.close()
+
+
+def test_romance_relationship_created_in_rewritten_chapter_is_removed(tmp_path):
+    from database import crud
+    from engine import commit_stage as cs
+    db = tmp_path / "romance2.db"
+    crud.init_db(db)
+    conn = crud.get_conn(db)
+    emit = lambda e: None
+    try:
+        cs.persist_romance(conn, chapter=1, pp={"romance_changes": [
+            {"entity1": "林川", "entity2": "沈月", "strength_delta": 5}]}, emit=emit)
+        cs.persist_romance(conn, chapter=2, pp={"romance_changes": [
+            {"entity1": "赵德发", "entity2": "沈月", "strength_delta": 4}]}, emit=emit)
+        assert len(crud.list_relationships(conn)) == 2
+        cs.persist_romance(conn, chapter=2, pp={"romance_changes": []}, emit=emit)
+        rels = crud.list_relationships(conn)
+        assert len(rels) == 1 and rels[0]["strength"] == 5
+    finally:
+        conn.close()
+
+
+def test_patrol_range_checks_rewritten_and_downstream_chapters(tmp_path, monkeypatch):
+    from database import crud
+    from engine import patrol
+    db = tmp_path / "patrol.db"
+    crud.init_db(db)
+    conn = crud.get_conn(db)
+    try:
+        for i in range(1, 14):
+            conn.execute(
+                "INSERT OR REPLACE INTO chapters (chapter, title, content, word_count, summary) VALUES (?,?,?,?,?)",
+                (i, f"第{i}章", f"第{i}章正文内容" * 20, 800, "")
+            )
+        conn.commit()
+        captured = {}
+
+        def _fake_chat(messages, **kw):
+            captured["prompt"] = messages[0]["content"]
+            return '{"issues": ["第4章人物称呼前后不一致"]}'
+
+        monkeypatch.setattr(patrol, "chat", _fake_chat)
+        issues = patrol.patrol_range(conn, 3, 12, max_chapters=10)
+        assert issues == ["第4章人物称呼前后不一致"]
+        p = captured["prompt"]
+        assert "第3章" in p and "第12章" in p
+        assert "第2章" not in p and "第13章" not in p
+    finally:
+        conn.close()
+
+
+def test_engine_rewrite_consistency_wiring():
+    root = Path(__file__).resolve().parent.parent
+    eng = (root / "engine" / "engine.py").read_text(encoding="utf-8")
+    assert "patrol_range" in eng and "REWRITE_PATROL" in eng
+    cs = (root / "engine" / "commit_stage.py").read_text(encoding="utf-8")
+    assert "rollback_romance_chapter" in cs and "relationship_changes" in cs
+    schema = (root / "database" / "schema.sql").read_text(encoding="utf-8")
+    assert "CREATE TABLE IF NOT EXISTS relationship_changes" in schema
